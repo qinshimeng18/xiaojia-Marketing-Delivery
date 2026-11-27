@@ -81,6 +81,7 @@ npm view dsh-xiaojia-marketing-delivery version
 
 ## 进一步了解
 
+- [OpenAPI 接入：查询可用模型、指定生图／视频／文本模型和输出语言](skills/xiaojia-Marketing-Delivery/references/agent-chat-stream-api.md#模型选择与目录)
 - [`skills/xiaojia-Marketing-Delivery/README.md`](skills/xiaojia-Marketing-Delivery/README.md)
 - [`skills/xiaojia-Marketing-Delivery/SKILL.md`](skills/xiaojia-Marketing-Delivery/SKILL.md)
 - [`skills/xiaojia-Marketing-Delivery/references/deepseek-harness-install.md`](skills/xiaojia-Marketing-Delivery/references/deepseek-harness-install.md)

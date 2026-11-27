@@ -64,6 +64,7 @@ data: {"finish_reason":"stop"}
 | `Authorization` | 是 | `Bearer <API_KEY>` | API Key 由登录流程或运行环境注入 |
 | `Content-Type` | 是 | `application/json` | 请求体必须是 JSON 对象 |
 | `Accept` | 建议 | `text/event-stream` | 明确请求 SSE |
+| `X-Lang` | 否 | 如 `en-US` | 指定输出语言。非空时优先于 JSON 中的 `language` |
 
 ## 4. 请求参数
 
@@ -72,6 +73,10 @@ data: {"finish_reason":"stop"}
 | `message` | string | 条件必填 | `""` | 本轮用户输入；普通请求必填，提交表单时允许为空；首尾空白会被移除 |
 | `conversation_id` | string | 否 | `""` | 续聊时传上一轮 `meta` 或 `input_required` 返回的会话 ID |
 | `stream` | boolean | 否 | `true` | `true` 返回 SSE；必须传 JSON 布尔值，不能传字符串 `"true"` |
+| `image_model` | string | 否 | 服务端默认生图模型 | 取模型目录 `models.image` 中的 `id`，也可传 `auto`。需要指定模型的生图轮次都传 |
+| `video_model` | string | 否 | 优先沿用会话已选模型，否则用服务端默认模型 | 在视频规划请求中传 `models.video` 中的 `id`，或用 `auto` 恢复默认。确认请求省略此字段 |
+| `text_model` | string | 否 | 优先沿用会话中仍可用的已选模型，否则由服务端自动选择 | 取模型目录 `models.text` 中的 `id`，或用 `auto` 恢复自动选择 |
+| `language` | string | 否 | 沿用服务端语言规则 | 本轮输出语言代码，例如 `zh-CN`、`en-US`、`ja-JP` |
 | `project_id` | string 或 string[] | 否 | `[]` | 限定一个或多个资料库项目 |
 | `skill_id` | string 或 string[] | 否 | `[]` | 预加载一个或多个小加内部 Skill |
 | `form_id` | string | 条件必填 | `""` | 回答 `input_required` 时传入 |
@@ -93,6 +98,27 @@ data: {"finish_reason":"stop"}
 - `form_data` 非空时必须同时提供 `form_id`。
 - `message` 为空时必须提供 `form_id`。
 - 续聊、表单和引用会话只能访问当前 API Key 所属用户有权访问的会话。
+
+### 模型选择与目录
+
+用同一个 API Key 调用 `GET /openapi/models`，查询该账号可用的模型。目录按 `models.image`、`models.video` 和 `models.text` 分组。每项的 `name` 用于展示，`id` 用于提交。可用 ID 随账号权益和服务端配置变化。需要按团队或历史会话查询时，使用与聊天相同的 `billing_mode`、`team_id` 或 `conversation_id`。
+
+```bash
+curl --fail-with-body \
+  "${JUSTAI_OPENAPI_BASE_URL}/openapi/models" \
+  -H "Authorization: Bearer ${JUSTAI_OPENAPI_API_KEY}"
+```
+
+例如，目录返回 `vertex-flash-image-preview`（生图）、`doubao-seedance-2-5-260628`（视频）或 `xiaojia-db21`（文本）时，可将这些 ID 填入对应的 JSON 字段。三类字段均接受 `auto`。提交其他 ID 会收到 `invalid_request`，此时应重新查询目录。
+
+- **生图**。需要固定模型的每个生图轮次都带 `image_model`。本轮省略或传 `auto` 时，使用服务端当前默认生图模型。
+- **视频**。在 `video_plan: true` 的方案请求中选择 `video_model`。同一会话后续规划可以沿用已选模型。`pending_action` 确认或拒绝时省略 `video_model`，服务端按已有方案处理。
+- **文本**。在同一会话选过 `text_model` 后，续聊可以省略。需要切换时传新的公开 ID，恢复自动时传 `auto`。
+- **语言**。使用 `zh`、`en`、`ja`、`fr`、`vi`、`th`、`de`、`ko`、`es`、`pt`、`id`、`ru`、`it` 或对应的地区写法，例如 `en-US`。如果每轮都需要指定语言，每轮传 `language` 或 `X-Lang`。
+
+服务端的默认模型可随配置和任务变化，目录也不标记默认模型。需要固定模型时选择目录中的具体 ID。
+
+目录没有结构化的价格、积分或倍率字段。部分 `name` 含有面向用户的积分提示，按展示文本使用。视频生成前可读取方案确认回包中的积分估算 `display_estimated_credits` 或报价 `quote_credits`。聊天与媒体结果不会新增实际执行模型字段。
 
 ## 5. 常用请求
 
