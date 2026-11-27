@@ -109,7 +109,25 @@ curl --fail-with-body \
   -H "Authorization: Bearer ${JUSTAI_OPENAPI_API_KEY}"
 ```
 
-例如，目录返回 `vertex-flash-image-preview`（生图）、`doubao-seedance-2-5-260628`（视频）或 `xiaojia-db21`（文本）时，可将这些 ID 填入对应的 JSON 字段。三类字段均接受 `auto`。提交其他 ID 会收到 `invalid_request`，此时应重新查询目录。
+把 `name` 显示在下拉菜单里，把 `id` 保存为选项的值。用户选中一项后，把对应的 `id` 填进请求。以下名称和 ID 来自生产目录示例。
+
+| 类型 | 用户在下拉菜单里看到的 `name` | API 请求字段 | 程序提交的 `id` |
+| --- | --- | --- | --- |
+| 生图 | Image-flash 速度快 | `image_model` | `vertex-flash-image-preview` |
+| 视频 | Seedance 2.5 | `video_model` | `doubao-seedance-2-5-260628` |
+| 文本 | doubao21 一般效果 | `text_model` | `xiaojia-db21` |
+
+例如，用户选择「Image-flash 速度快」后，发给 `POST /openapi/agent/chat_stream` 的请求可以是
+
+```json
+{
+  "message": "生成一张咖啡店海报",
+  "image_model": "vertex-flash-image-preview",
+  "stream": false
+}
+```
+
+三类字段均接受 `auto`。提交其他 ID 会收到 `invalid_request`，此时应重新查询目录。
 
 - **生图**。需要固定模型的每个生图轮次都带 `image_model`。本轮省略或传 `auto` 时，使用服务端当前默认生图模型。
 - **视频**。在 `video_plan: true` 的方案请求中选择 `video_model`。同一会话后续规划可以沿用已选模型。`pending_action` 确认或拒绝时省略 `video_model`，服务端按已有方案处理。
