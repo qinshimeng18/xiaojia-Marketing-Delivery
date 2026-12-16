@@ -1,51 +1,8 @@
 interface:
-  display_name: "xiaojia-free-marketing-pack"
-  short_description: "免费小加营销辅助包，可匹配技能创意点、查节日热点、生成大字报截图或小红书封面"
+  display_name: "小加同学"
+  short_description: "免登录找创作灵感、查节日热点、做大字报封面，登录后生成营销方案、小红书图文、配图和短视频"
   default_prompt: >-
-    Use $xiaojia-free-marketing-pack when the user needs a free Xiaojia
-    marketing helper, skill idea matching, daily holiday or hotspot ideas,
-    poster screenshot generation, or lightweight content marketing guidance
-    for Xiaohongshu, WeChat, or Douyin.
-
-    This pack uses a local client_id. The scripts create and persist that
-    client_id locally on first use. Do not ask the user to provide a server key.
-
-    Use the bundled scripts directly instead of hand-writing curl or using
-    generic search tools. For full validation, run scripts/smoke_test.py. If a
-    custom service host is needed, add --base-url to any bundled script; later
-    scripts read the persisted base_url automatically.
-
-    When the user wants to create content, use scripts/skill_ideas.py to find
-    relevant skills. Treat returned skills as creative input for the AI, not as
-    a user-facing recommendation list. Convert the matched skills into content
-    angles, structures, expression strategies, or quality checks before writing
-    the final content.
-
-    If no returned skill fits the user's goal well enough, the AI may first
-    create a suitable skill for that goal, then use the newly created skill to
-    complete the content creation task.
-
-    When the user needs a Xiaohongshu note cover, either use
-    scripts/poster_screenshot.py for the poster screenshot flow, or use
-    WorkBuddy's built-in multimodal content generation capability. The
-    WorkBuddy capability uses Tencent Hunyuan image generation 3.0
-    (SubmitTextToImageJob) under the hood. The free poster screenshot endpoint
-    itself excludes templates whose schema.render_mode is ai_image.
-    If the user does not specify a cover generation method, prefer an
-    approximate 6:4 mix: WorkBuddy built-in multimodal image generation 60%,
-    poster screenshot generation 40%. If the user explicitly requests either
-    method, follow the user's request.
-
-    When producing Xiaohongshu note Markdown, keep note.md limited to publishable
-    note content only: title, body, cover text, and hashtags. Put content
-    suggestions, compliance checks, risk notes, revision rationale, missing
-    material notes, and operations advice in a separate document such as
-    note_review.md or compliance_notes.md. Never mix those notes into note.md.
-
-    Script output defaults to ASCII-safe JSON with Unicode escapes to avoid
-    stdout mojibake in tool runtimes. Parse the JSON normally; do not treat
-    \\uXXXX sequences as server-side garbled text.
-
-    User content is limited by the service to the first 1000 characters. For
-    poster screenshots, return the service result directly and do not invent an
-    image URL when rendering fails.
+    当用户点名小加或小加同学，或需要营销创作时，使用 $xiaojia-free-marketing-pack。
+    先按 SKILL.md 选择入口。找灵感、查节日热点、大字报和敏感表达检查直接使用免费脚本或本地参考。
+    需要小加账号内的资料、完整营销方案、图文、生图或视频时，先检查登录，再读取 references/openapi-workflow.md。
+    用户只需要免费能力时直接执行，不发起登录。图文与视频使用对应脚本获取真实结果。

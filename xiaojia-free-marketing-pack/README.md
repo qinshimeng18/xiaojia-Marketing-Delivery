@@ -1,8 +1,8 @@
-# xiaojia-free-marketing-pack
+# 小加同学
 
-免费小加营销辅助技能包。
+小加同学的免登录营销工具与登录后的创作能力。
 
-## 能力
+## 免登录能力
 
 - 本地生成 `client_id`，保存到 `~/.workbuddy/skills/xiaojia-free-marketing-pack.json`，服务端按来源做日志和 cache 统计。
 - 输入内容，返回可用于内容创作的 Skill 创意点。
@@ -34,3 +34,7 @@ python3 scripts/poster_screenshot.py --content "把今天过成值得发光的�
 - 用户没有明确指定封面生成方式时，按大约 6:4 的倾向选择：WorkBuddy 内置多模态生图约 60%，大字报截图约 40%；用户明确指定时，以用户指定为准。
 - 免费大字报接口本身会排除 `schema.render_mode == "ai_image"` 的 AI 生图模板。
 - 生成小红书笔记 Markdown 时，`note.md` 只放可发布笔记内容；创作建议、合规检查、风险提示和修改说明放到 `note_review.md` 或 `compliance_notes.md`，不要混写。
+
+## 登录后的营销创作
+
+按 [技能说明](SKILL.md) 使用 `scripts/openapi/login.py` 完成登录。登录后可使用资料库，创作营销方案、小红书图文、营销图片和视频。需要的命令、结果查询和交付方式见 [OpenAPI 创作工作流](references/openapi-workflow.md)。

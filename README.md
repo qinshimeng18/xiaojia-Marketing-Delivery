@@ -1,8 +1,8 @@
-# 免费小加营销辅助包
+# 小加同学
 
-给 WorkBuddy 和 AI Agent 使用的轻量营销创作技能包。
+给 WorkBuddy 和 AI Agent 使用的小加同学营销创作技能。
 
-它不是一个普通的提示词合集，而是一组可以直接运行的营销辅助能力：帮 AI 找创意角度、抓当天热点、生成大字报截图，并把小红书、微信、抖音等内容创作方法整理成可复用的工作流。
+免登录即可查创作灵感、节日热点、生成大字报截图，以及查阅小红书、微信、抖音的内容方法和敏感表达指南。登录后可生成营销方案、图文、图片和视频。
 
 ## 能做什么
 
@@ -55,18 +55,6 @@ python3 scripts/poster_screenshot.py --content "把周末过成值得发光的�
 - 如果现有 skill 不贴合用户目标，可以先创建对应 skill，再用新 skill 辅助完成内容创作。
 - 生成小红书笔记 Markdown 时，`note.md` 只放可发布笔记内容；创作建议、合规检查、风险提示和修改说明放到 `note_review.md` 或 `compliance_notes.md`，不混写。
 
-## 包含内容
+## 技能入口
 
-```text
-xiaojia-free-marketing-pack/
-├── SKILL.md
-├── README.md
-├── agents/openai.yaml
-├── references/marketing-methods.md
-└── scripts/
-    ├── init_key.py
-    ├── skill_ideas.py
-    ├── today_hotspots.py
-    ├── poster_screenshot.py
-    └── smoke_test.py
-```
+技能目录为 [xiaojia-free-marketing-pack](xiaojia-free-marketing-pack/)。登录创作见 [技能说明](xiaojia-free-marketing-pack/SKILL.md) 及 [OpenAPI 创作工作流](xiaojia-free-marketing-pack/references/openapi-workflow.md)。

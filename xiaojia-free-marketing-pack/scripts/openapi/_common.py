@@ -1,0 +1,563 @@
+#!/usr/bin/env python3
+import json
+import mimetypes
+import os
+from pathlib import Path
+import re
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+
+DEFAULT_TIMEOUT = 300
+DEFAULT_REQUEST_TIMEOUT = 10
+DEFAULT_BASE_URL = "https://justailab.com"
+IMAGE_UPLOAD_ALLOWED_CONTENT_TYPES = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/webp": ".webp",
+}
+IMAGE_UPLOAD_MAX_BYTES = 10 * 1024 * 1024
+DEFAULT_LOGIN_POLL_INTERVAL = 2
+MARKETING_PAYMENT_URL = "https://justailab.com/pages/agent/preview"
+API_KEY_ENV_NAME = "JUSTAI_OPENAPI_API_KEY"
+BASE_URL_ENV_NAME = "JUSTAI_OPENAPI_BASE_URL"
+TIMEOUT_ENV_NAME = "JUSTAI_OPENAPI_TIMEOUT"
+X_ENV_ENV_NAME = "JUSTAI_OPENAPI_X_ENV"
+DEFAULT_CONFIG_FILE_NAMES = (
+    "~/.workbuddy/skills/xiaojia-openapi-chat.json",
+    "~/.codex/justai-openapi-chat.json",
+    "~/.claude/justai-openapi-chat.json",
+)
+API_KEY_EXPORT_RE = re.compile(
+    rf'^\s*export\s+{API_KEY_ENV_NAME}=(?P<quote>["\']?)(?P<value>.*?)(?P=quote)\s*$'
+)
+
+
+def _candidate_config_paths(home: Path | None = None) -> list[Path]:
+    paths = []
+    explicit_path = os.environ.get("JUSTAI_OPENAPI_CONFIG", "").strip()
+    if explicit_path:
+        if explicit_path.startswith("~/") and home is not None:
+            paths.append(_get_home(home) / explicit_path[2:])
+        else:
+            paths.append(Path(explicit_path).expanduser())
+
+    home_dir = _get_home(home)
+    for raw_path in DEFAULT_CONFIG_FILE_NAMES:
+        if raw_path.startswith("~/"):
+            path = home_dir / raw_path[2:]
+        else:
+            path = Path(raw_path)
+            if not path.is_absolute():
+                path = home_dir / path
+        paths.append(path)
+    return paths
+
+
+def _load_local_config(home: Path | None = None) -> tuple[dict, Path | None]:
+    for path in _candidate_config_paths(home=home):
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise SystemExit(f"Failed to read local config: {path} ({exc})")
+        if isinstance(data, dict):
+            return data, path
+    return {}, None
+
+
+def _resolve_value(
+    env_name: str,
+    config_key: str,
+    home: Path | None = None,
+    default: str = "",
+) -> str:
+    env_value = os.environ.get(env_name, "").strip()
+    if env_value:
+        return env_value
+
+    config, _ = _load_local_config(home=home)
+    config_value = str(config.get(config_key, "") or "").strip()
+    if config_value:
+        return config_value
+
+    return default
+
+
+def get_base_url() -> str:
+    return _resolve_value(BASE_URL_ENV_NAME, "base_url", default=DEFAULT_BASE_URL).rstrip("/")
+
+
+def get_x_env() -> str:
+    """Return the optional domestic development routing value."""
+    return _resolve_value(X_ENV_ENV_NAME, "x_env")
+
+
+def get_default_timeout(home: Path | None = None) -> int:
+    raw_value = _resolve_value(TIMEOUT_ENV_NAME, "timeout", home=home, default=str(DEFAULT_TIMEOUT))
+    try:
+        value = int(raw_value)
+    except ValueError as exc:
+        raise SystemExit(f"{TIMEOUT_ENV_NAME} must be an integer.") from exc
+    return max(value, DEFAULT_TIMEOUT)
+
+
+def _get_shell_name(shell_env: str | None = None) -> str:
+    shell_value = (shell_env or os.environ.get("SHELL", "")).strip()
+    return Path(shell_value).name
+
+
+def _get_home(home: Path | None = None) -> Path:
+    return home if home is not None else Path.home()
+
+
+def _get_shell_rc_candidates(shell_env: str | None = None, home: Path | None = None) -> list[Path]:
+    shell_name = _get_shell_name(shell_env)
+    home_dir = _get_home(home)
+
+    if shell_name == "zsh":
+        filenames = [".zshrc", ".bashrc", ".profile"]
+    elif shell_name in {"bash", "sh"}:
+        filenames = [".bashrc", ".profile", ".zshrc"]
+    else:
+        filenames = [".profile", ".zshrc", ".bashrc"]
+
+    return [home_dir / filename for filename in filenames]
+
+
+def _read_api_key_from_shell_rc(shell_env: str | None = None, home: Path | None = None) -> str:
+    for rc_path in _get_shell_rc_candidates(shell_env=shell_env, home=home):
+        if not rc_path.exists():
+            continue
+        lines = rc_path.read_text(encoding="utf-8").splitlines()
+        for line in reversed(lines):
+            match = API_KEY_EXPORT_RE.match(line)
+            if match:
+                return match.group("value").strip()
+    return ""
+
+
+def persist_local_config(
+    api_key: str,
+    base_url: str | None = None,
+    timeout: int | None = None,
+    home: Path | None = None,
+) -> Path:
+    path = _candidate_config_paths(home=home)[0]
+    if path.parent:
+        path.parent.mkdir(parents=True, exist_ok=True)
+
+    existing_config, _ = _load_local_config(home=home)
+    config = dict(existing_config)
+    config["api_key"] = api_key
+    config["base_url"] = (base_url or get_base_url()).rstrip("/")
+    if timeout is not None:
+        config["timeout"] = max(int(timeout), DEFAULT_TIMEOUT)
+    elif "timeout" not in config:
+        config["timeout"] = DEFAULT_TIMEOUT
+
+    # Write the credential with owner-only permissions before replacing the file.
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=path.parent, delete=False,
+    ) as temp_file:
+        temp_path = Path(temp_file.name)
+        try:
+            json.dump(config, temp_file, ensure_ascii=False, indent=2)
+            temp_file.write("\n")
+            temp_file.close()
+            temp_path.replace(path)
+        finally:
+            temp_path.unlink(missing_ok=True)
+    return path
+
+
+def build_login_url(login_token: str) -> str:
+    query = urllib.parse.urlencode({"login_token": login_token})
+    return f"{get_base_url()}/login?{query}"
+
+
+def start_login(timeout: int = DEFAULT_TIMEOUT) -> dict:
+    request = build_request("/openapi/auth/login/start", {}, api_key="")
+    return open_json(request, timeout=timeout)
+
+
+def get_login_result(login_token: str, timeout: int = DEFAULT_TIMEOUT) -> dict:
+    request = build_request(
+        "/openapi/auth/login/result",
+        {"login_token": login_token},
+        api_key="",
+    )
+    return open_json(request, timeout=timeout)
+
+
+def poll_login_result(
+    login_token: str,
+    timeout: int = DEFAULT_TIMEOUT,
+    poll_interval: int = DEFAULT_LOGIN_POLL_INTERVAL,
+) -> dict:
+    start_time = time.time()
+    while True:
+        result = get_login_result(login_token=login_token, timeout=timeout)
+        status = result.get("status", "")
+        if status in {"success", "failed"}:
+            return result
+        if time.time() - start_time >= timeout:
+            result.setdefault("status", "failed")
+            result.setdefault("message", "Polling timed out before login completed.")
+            return result
+        time.sleep(max(poll_interval, 1))
+
+
+def find_api_key(shell_env: str | None = None, home: Path | None = None) -> str:
+    env_value = os.environ.get(API_KEY_ENV_NAME, "").strip()
+    if env_value:
+        return env_value
+
+    config, _ = _load_local_config(home=home)
+    config_value = str(config.get("api_key", "") or "").strip()
+    if config_value:
+        os.environ[API_KEY_ENV_NAME] = config_value
+        base_url_value = str(config.get("base_url", "") or "").strip()
+        if base_url_value:
+            os.environ.setdefault(BASE_URL_ENV_NAME, base_url_value)
+        timeout_value = str(config.get("timeout", "") or "").strip()
+        if timeout_value:
+            os.environ.setdefault(TIMEOUT_ENV_NAME, timeout_value)
+        return config_value
+
+    return _read_api_key_from_shell_rc(shell_env=shell_env, home=home)
+
+
+def get_api_key(
+    timeout: int = DEFAULT_TIMEOUT,
+    poll_interval: int = DEFAULT_LOGIN_POLL_INTERVAL,
+    shell_env: str | None = None,
+    home: Path | None = None,
+    auto_login: bool = True,
+) -> str:
+    api_key = find_api_key(shell_env=shell_env, home=home)
+    if api_key:
+        return api_key
+
+    if not auto_login:
+        checked_paths = ", ".join(str(path) for path in _candidate_config_paths(home=home))
+        raise SystemExit(
+            "No login information found. Please complete login first. "
+            f"Also checked local config ({checked_paths})."
+        )
+
+    login_state = start_login(timeout=timeout)
+    login_token = str(login_state.get("login_token", "") or "").strip()
+    if login_state.get("status") != "ok" or not login_token:
+        raise SystemExit(login_state.get("message", "Failed to start login flow."))
+
+    login_url = build_login_url(login_token)
+    print(
+        "No login information found yet. Please open this URL and complete login:\n"
+        f"{login_url}",
+        file=sys.stderr,
+    )
+
+    result = poll_login_result(login_token, timeout=timeout, poll_interval=poll_interval)
+    if result.get("status") != "success":
+        raise SystemExit(result.get("message", "Login did not complete successfully."))
+
+    api_key = str(result.get("api_key", "") or "").strip()
+    if not api_key:
+        raise SystemExit("Login completed without returning an API key.")
+
+    base_url = get_base_url()
+    config_path = persist_local_config(api_key, home=home, base_url=base_url, timeout=timeout)
+    os.environ[API_KEY_ENV_NAME] = api_key
+    os.environ[BASE_URL_ENV_NAME] = base_url
+    os.environ[TIMEOUT_ENV_NAME] = str(timeout)
+    print(f"Saved login information in {config_path}", file=sys.stderr)
+    return api_key
+
+
+def get_marketing_payment_url() -> str:
+    return MARKETING_PAYMENT_URL
+
+
+def build_marketing_conversation_url(conversation_id: str) -> str:
+    return f"{get_marketing_payment_url()}?conversation_id={conversation_id}"
+
+
+def build_request(path: str, payload: dict, api_key: str) -> urllib.request.Request:
+    headers = {
+        "Content-Type": "application/json",
+    }
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    x_env = get_x_env()
+    if x_env:
+        headers["X-Env"] = x_env
+
+    return urllib.request.Request(
+        url=f"{get_base_url()}{path}",
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+
+
+def open_json(request: urllib.request.Request, timeout: int) -> dict:
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            body = response.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        error_body = exc.read().decode("utf-8", errors="replace")
+        print(error_body or str(exc), file=sys.stderr)
+        raise SystemExit(1)
+    except urllib.error.URLError as exc:
+        print(f"Request failed: {exc}", file=sys.stderr)
+        raise SystemExit(1)
+
+    try:
+        return json.loads(body)
+    except json.JSONDecodeError:
+        print(body, file=sys.stderr)
+        raise SystemExit(1)
+
+
+def parse_bool(value: str | bool | None, field_name: str = "value") -> bool | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        return value
+    normalized = str(value).strip().lower()
+    if normalized in {"1", "true", "yes", "y", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "n", "off"}:
+        return False
+    raise SystemExit(f"{field_name} must be one of true/false/1/0/yes/no.")
+
+
+def resolve_prompt_content(prompt_content: str = "", prompt_file: str = "", required: bool = False) -> str:
+    prompt_content = str(prompt_content or "")
+    prompt_file = str(prompt_file or "").strip()
+    if prompt_content and prompt_file:
+        raise SystemExit("--prompt-content and --prompt-file cannot be used together.")
+    if prompt_file:
+        try:
+            prompt_content = Path(prompt_file).expanduser().read_text(encoding="utf-8")
+        except OSError as exc:
+            raise SystemExit(f"Failed to read --prompt-file: {exc}") from exc
+    if required and not prompt_content.strip():
+        raise SystemExit("--prompt-content or --prompt-file is required.")
+    return prompt_content
+
+
+def detect_image_content_type(file_data: bytes, file_name: str = "") -> str:
+    if file_data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if file_data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if len(file_data) >= 12 and file_data[:4] == b"RIFF" and file_data[8:12] == b"WEBP":
+        return "image/webp"
+
+    guessed, _ = mimetypes.guess_type(file_name or "")
+    normalized = str(guessed or "").lower()
+    if normalized in IMAGE_UPLOAD_ALLOWED_CONTENT_TYPES:
+        return normalized
+    raise SystemExit("Only png, jpeg, and webp images are supported.")
+
+
+def read_local_image_file(image_file: str, field_name: str = "--file") -> tuple[Path, bytes, str]:
+    image_path = Path(str(image_file or "").strip()).expanduser()
+    if not image_path.is_file():
+        raise SystemExit(f"{field_name} does not exist: {image_path}")
+    try:
+        file_data = image_path.read_bytes()
+    except OSError as exc:
+        raise SystemExit(f"Failed to read {field_name}: {exc}") from exc
+    if not file_data:
+        raise SystemExit(f"{field_name} is empty.")
+    content_type = detect_image_content_type(file_data, image_path.name)
+    return image_path, file_data, content_type
+
+
+def openapi_create_skill(payload: dict, timeout: int = DEFAULT_TIMEOUT) -> dict:
+    return open_json(
+        build_request("/openapi/skills/create", payload, get_api_key()),
+        timeout=timeout,
+    )
+
+
+def openapi_update_skill(payload: dict, timeout: int = DEFAULT_TIMEOUT) -> dict:
+    return open_json(
+        build_request("/openapi/skills/update", payload, get_api_key()),
+        timeout=timeout,
+    )
+
+
+def openapi_get_skill(skill_id: str, timeout: int = DEFAULT_TIMEOUT) -> dict:
+    return open_json(
+        build_request("/openapi/skills/detail", {"skill_id": skill_id}, get_api_key()),
+        timeout=timeout,
+    )
+
+
+def openapi_delete_skill(skill_id: str, timeout: int = DEFAULT_TIMEOUT) -> dict:
+    return open_json(
+        build_request("/openapi/skills/delete", {"skill_id": skill_id}, get_api_key()),
+        timeout=timeout,
+    )
+
+
+def openapi_generate_image(payload: dict, timeout: int = DEFAULT_TIMEOUT) -> dict:
+    return open_json(
+        build_request("/openapi/images/generate", payload, get_api_key(timeout=timeout)),
+        timeout=timeout,
+    )
+
+
+def openapi_upload_image(image_file: str, timeout: int = DEFAULT_TIMEOUT) -> dict:
+    image_path, file_data, content_type = read_local_image_file(image_file, field_name="--image-file")
+    if len(file_data) > IMAGE_UPLOAD_MAX_BYTES:
+        raise SystemExit("Reference image cannot exceed 10 MiB.")
+    api_key = get_api_key(timeout=timeout)
+    issued = open_json(
+        build_request("/openapi/images/upload_url", {
+            "filename": image_path.name,
+            "content_type": content_type,
+            "size_bytes": len(file_data),
+        }, api_key),
+        timeout=timeout,
+    )
+    if issued.get("status") != "ok":
+        raise SystemExit(issued.get("message") or "Failed to obtain an image upload URL.")
+    put = urllib.request.Request(
+        issued["upload_url"], data=file_data, headers=issued["headers"], method="PUT",
+    )
+    try:
+        with urllib.request.urlopen(put, timeout=timeout):
+            pass
+    except urllib.error.HTTPError as exc:
+        raise SystemExit(f"COS rejected the image upload (HTTP {exc.code}).") from None
+    except urllib.error.URLError:
+        raise SystemExit("Could not complete the image upload to COS.") from None
+
+    return open_json(
+        build_request("/openapi/images/upload_complete", {"upload_id": issued["upload_id"]}, api_key),
+        timeout=timeout,
+    )
+
+
+def openapi_image_result(job_id: str, timeout: int = DEFAULT_TIMEOUT) -> dict:
+    return open_json(
+        build_request("/openapi/images/result", {"job_id": job_id}, get_api_key(timeout=timeout)),
+        timeout=timeout,
+    )
+
+
+def openapi_wechat_binding_prepare(team_id: int | None = None, timeout: int = DEFAULT_REQUEST_TIMEOUT) -> dict:
+    payload = {"team_id": team_id} if team_id else {}
+    return open_json(
+        build_request("/openapi/wechat/bindings/prepare", payload, get_api_key(timeout=timeout)),
+        timeout=timeout,
+    )
+
+
+def openapi_wechat_binding_status(bind_token: str, timeout: int = DEFAULT_REQUEST_TIMEOUT) -> dict:
+    return open_json(
+        build_request(
+            "/openapi/wechat/bindings/status",
+            {"bind_token": bind_token},
+            get_api_key(timeout=timeout),
+        ),
+        timeout=timeout,
+    )
+
+
+def openapi_wechat_bindings_list(team_id: int | None = None, timeout: int = DEFAULT_REQUEST_TIMEOUT) -> dict:
+    payload = {"team_id": team_id} if team_id else {}
+    return open_json(
+        build_request("/openapi/wechat/bindings/list", payload, get_api_key(timeout=timeout)),
+        timeout=timeout,
+    )
+
+
+def openapi_wechat_draft_sync(payload: dict, timeout: int = DEFAULT_REQUEST_TIMEOUT) -> dict:
+    return open_json(
+        build_request("/openapi/wechat/drafts/sync", payload, get_api_key(timeout=timeout)),
+        timeout=timeout,
+    )
+
+
+def openapi_wechat_draft_status(job_id: int, timeout: int = DEFAULT_REQUEST_TIMEOUT) -> dict:
+    return open_json(
+        build_request(
+            "/openapi/wechat/drafts/status",
+            {"job_id": job_id},
+            get_api_key(timeout=timeout),
+        ),
+        timeout=timeout,
+    )
+
+
+def submit_chat(
+    message: str,
+    conversation_id: str = "",
+    timeout: int = DEFAULT_TIMEOUT,
+    project_ids: list[str] | None = None,
+    skill_ids: list[str] | None = None,
+    form_id: str = "",
+    form_data: dict | None = None,
+) -> dict:
+    api_key = get_api_key(timeout=timeout)
+    submit_payload = {}
+    if message:
+        submit_payload["message"] = message
+    if conversation_id:
+        submit_payload["conversation_id"] = conversation_id
+    if project_ids:
+        submit_payload["project_id"] = [item for item in project_ids if item]
+    if skill_ids:
+        submit_payload["skill_id"] = [item for item in skill_ids if item]
+    if form_id:
+        submit_payload["form_id"] = form_id
+    if form_data:
+        submit_payload["form_data"] = form_data
+
+    submit_request = build_request("/openapi/agent/chat_submit", submit_payload, api_key)
+    return open_json(submit_request, timeout=timeout)
+
+
+def get_chat_result(
+    conversation_id: str,
+    timeout: int = DEFAULT_TIMEOUT,
+) -> dict:
+    api_key = get_api_key(timeout=timeout)
+    result_request = build_request(
+        "/openapi/agent/chat_result",
+        {"conversation_id": conversation_id},
+        api_key,
+    )
+    return open_json(result_request, timeout=timeout)
+
+
+def poll_chat_result(
+    conversation_id: str,
+    timeout: int = DEFAULT_TIMEOUT,
+    request_timeout: int = DEFAULT_REQUEST_TIMEOUT,
+    poll_interval: int = 2,
+    progress_callback=None,
+) -> dict:
+    start_time = time.time()
+    while True:
+        result = get_chat_result(conversation_id=conversation_id, timeout=request_timeout)
+        status = result.get("status", "")
+        if status in {"completed", "failed"}:
+            return result
+        if callable(progress_callback):
+            progress_callback(result)
+        if time.time() - start_time >= timeout:
+            result.setdefault("message", "Polling timed out before task completed.")
+            return result
+        time.sleep(max(poll_interval, 1))
