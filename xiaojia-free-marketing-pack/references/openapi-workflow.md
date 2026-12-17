@@ -22,10 +22,10 @@
 ## 营销创作工作流
 
 1. 按根目录 `SKILL.md` 完成登录检查。以下流程适用于需要使用小加账号的任务。
-2. 如果任务依赖资料库，先运行 `scripts/openapi/list_projects.py`，选择一个或多个 `project_id`。
-3. 如果任务依赖特定技能，先运行 `scripts/openapi/list_skills.py`，选择一个或多个 `skill_id`。
-4. 运行 `scripts/openapi/chat.py`，传入 `--message`，必要时再传 `--project-id`、`--skill-id`。
-5. 保留返回的 `conversation_id`，用 `scripts/openapi/chat_result.py --conversation-id ID` 获取结果。
+2. 如果任务依赖资料库，先运行 `scripts/list_projects.py`，选择一个或多个 `project_id`。
+3. 如果任务依赖特定技能，先运行 `scripts/list_skills.py`，选择一个或多个 `skill_id`。
+4. 运行 `scripts/chat.py`，传入 `--message`，必要时再传 `--project-id`、`--skill-id`。
+5. 保留返回的 `conversation_id`，用 `scripts/chat_result.py --conversation-id ID` 获取结果。
 6. 续聊复用原来的 `conversation_id`。`confirm_info` 支持自然语言修订和 `form_id + form_data` 结构化提交。
 
 ### 微信公众号草稿箱工作流
@@ -40,7 +40,7 @@
 
 ### 视频生成工作流
 
-- 使用 `scripts/openapi/video.py plan --message "需求"` 请求视频方案，保存返回的 `conversation_id`；用既有 `chat_result.py` 等待方案生成，再用 `video.py result --conversation-id ID` 读取方案。
+- 使用 `scripts/video.py plan --message "需求"` 请求视频方案，保存返回的 `conversation_id`；用既有 `chat_result.py` 等待方案生成，再用 `video.py result --conversation-id ID` 读取方案。
 - 将 `action.summary`、分镜、`display_estimated_credits` 和 `revision` 交给用户。方案完成不等于视频完成；视频仅在用户明确确认后批准。
 - 本地视频参考图使用 `video.py plan --image-file /absolute/path/reference.png`，可重复传入。脚本直传并确认后将 `upload_id` 交给视频方案接口，模型的实际参考图上限仍生效。
 - 确认后调用 `video.py approve --conversation-id ID --action-id ACTION --revision N --confirm`。不得由 Agent 自行代替用户确认费用；价格或 revision 变化后重新展示并确认。
@@ -78,26 +78,26 @@
 查询资料库
 
 ```bash
-python3 scripts/openapi/list_projects.py
+python3 scripts/list_projects.py
 ```
 
 查询技能
 
 ```bash
-python3 scripts/openapi/list_skills.py
-python3 scripts/openapi/list_skills.py --source personal --enabled all --page-size 50
+python3 scripts/list_skills.py
+python3 scripts/list_skills.py --source personal --enabled all --page-size 50
 ```
 
 创建技能的本地封面先上传：
 
 ```bash
-python3 scripts/openapi/upload_image.py --file "/path/to/cover.png"
+python3 scripts/upload_image.py --file "/path/to/cover.png"
 ```
 
 取得响应中真实的 `url` 后，再创建技能；下列 `CONFIRMED_URL` 必须替换成该 URL：
 
 ```bash
-python3 scripts/openapi/create_skill.py \
+python3 scripts/create_skill.py \
   --name "自动化测试 Skill" \
   --description "用于自动化测试" \
   --prompt-file "./prompt.md" \
@@ -109,7 +109,7 @@ python3 scripts/openapi/create_skill.py \
 更新小加内部技能
 
 ```bash
-python3 scripts/openapi/update_skill.py \
+python3 scripts/update_skill.py \
   --skill-id "skill_xxx" \
   --prompt-content "新的测试 prompt" \
   --verify
@@ -118,26 +118,26 @@ python3 scripts/openapi/update_skill.py \
 提交新任务
 
 ```bash
-python3 scripts/openapi/chat.py --message "帮我做一份新品 campaign plan"
+python3 scripts/chat.py --message "帮我做一份新品 campaign plan"
 ```
 
 查询任务结果
 
 ```bash
-python3 scripts/openapi/chat_result.py \
+python3 scripts/chat_result.py \
   --conversation-id "existing-conversation-id"
 ```
 
 查询已绑定的公众号
 
 ```bash
-python3 scripts/openapi/list_wechat_accounts.py
+python3 scripts/list_wechat_accounts.py
 ```
 
 绑定个人公众号
 
 ```bash
-python3 scripts/openapi/bind_wechat_account.py
+python3 scripts/bind_wechat_account.py
 ```
 
 查询或绑定团队公众号时传入对应的 `--team-id`。
@@ -145,7 +145,7 @@ python3 scripts/openapi/bind_wechat_account.py
 将已完成会话的第一篇文章同步到公众号草稿箱
 
 ```bash
-python3 scripts/openapi/sync_wechat_draft.py \
+python3 scripts/sync_wechat_draft.py \
   --conversation-id "existing-conversation-id"
 ```
 
@@ -154,7 +154,7 @@ python3 scripts/openapi/sync_wechat_draft.py \
 直接生成图片
 
 ```bash
-python3 scripts/openapi/generate_image.py \
+python3 scripts/generate_image.py \
   --prompt "一张适合咖啡店开业活动的小红书封面图" \
   --model image-2 \
   --pic-scale "3:4"
@@ -163,7 +163,7 @@ python3 scripts/openapi/generate_image.py \
 图生图可直接传本地图片，脚本会申请签名、把原图 PUT 到 COS 并确认，然后将确认响应的 URL 用作参考图：
 
 ```bash
-python3 scripts/openapi/generate_image.py \
+python3 scripts/generate_image.py \
   --prompt "保持人物和产品不变，把背景改成海边日落" \
   --image-file "/absolute/path/reference.png" \
   --model image-2 \
@@ -185,7 +185,7 @@ OpenAPI 上传原图的使用截止时间见确认结果 `storage_expires_at`，
 继续已有会话
 
 ```bash
-python3 scripts/openapi/chat.py \
+python3 scripts/chat.py \
   --conversation-id "existing-conversation-id" \
   --message "把内容方向改成更适合小红书种草的表达"
 ```

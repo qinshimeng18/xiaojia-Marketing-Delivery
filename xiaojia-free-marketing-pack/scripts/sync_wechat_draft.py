@@ -4,7 +4,7 @@ import json
 import sys
 import time
 
-from _common import (
+from _openapi_common import (
     DEFAULT_REQUEST_TIMEOUT,
     get_chat_result,
     get_default_timeout,

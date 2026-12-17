@@ -5,7 +5,7 @@ import time
 import uuid
 from pathlib import Path
 
-from _common import (
+from _openapi_common import (
     get_default_timeout,
     openapi_generate_image,
     openapi_image_result,

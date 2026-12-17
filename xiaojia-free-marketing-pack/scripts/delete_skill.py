@@ -2,12 +2,12 @@
 import argparse
 import json
 
-from _common import get_default_timeout, openapi_get_skill
+from _openapi_common import get_default_timeout, openapi_delete_skill
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Get internal JustAI Skill detail through OpenAPI.")
-    parser.add_argument("--skill-id", required=True, help="Skill ID to fetch.")
+    parser = argparse.ArgumentParser(description="Delete an internal JustAI Skill through OpenAPI.")
+    parser.add_argument("--skill-id", required=True, help="Skill ID to delete.")
     parser.add_argument(
         "--timeout",
         type=int,
@@ -16,7 +16,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    result = openapi_get_skill(args.skill_id, timeout=args.timeout)
+    result = openapi_delete_skill(args.skill_id, timeout=args.timeout)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result.get("status") == 0 else 1
 

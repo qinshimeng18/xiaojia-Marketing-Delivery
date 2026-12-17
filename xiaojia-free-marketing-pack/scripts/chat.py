@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import json
-from _common import get_default_timeout, submit_chat
+from _openapi_common import get_default_timeout, submit_chat
 
 
 def _load_form_data(form_data_json: str, form_data_file: str) -> dict:

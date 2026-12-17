@@ -2,7 +2,7 @@
 import argparse
 import json
 import sys
-from _common import build_marketing_conversation_url, get_default_timeout, poll_chat_result
+from _openapi_common import build_marketing_conversation_url, get_default_timeout, poll_chat_result
 
 
 def main() -> int:

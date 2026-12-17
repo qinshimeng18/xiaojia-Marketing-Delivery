@@ -5,7 +5,7 @@ import sys
 import time
 import webbrowser
 
-from _common import (
+from _openapi_common import (
     DEFAULT_REQUEST_TIMEOUT,
     get_default_timeout,
     openapi_wechat_binding_prepare,

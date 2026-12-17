@@ -94,7 +94,7 @@ PUT 成功后，客户后端带原 Bearer 鉴权调用 `POST /openapi/images/upl
 
 - 生图 `POST /openapi/images/generate` 使用确认返回的 `url`，放进 `image_urls`。
 - 视频方案 `POST /openapi/agent/chat_stream` 或 `chat_submit` 使用确认返回的 `upload_id`，放进 `reference_image_upload_ids`。例如 `{"message":"用产品图做视频方案","video_plan":true,"stream":false,"reference_image_upload_ids":["…"]}`。最多 9 个 ID，实际参考图数量由选用模型决定。生成批准继续使用既有的 `pending_action`。
-- 技能创建或更新：将确认返回的 `url` 放入 `thumbnail`；不传图片正文。`python3 scripts/openapi/upload_image.py --file FILE` 先取得 URL，再使用 `create_skill.py --thumbnail URL`，禁止 `--thumbnail-file`。实际封面地址以技能接口返回的 `data.thumbnail` 为准。若返回的是原图 URL，它仍适用原图的使用期限；需要长期保留时请在到期前下载或转存。
+- 技能创建或更新：将确认返回的 `url` 放入 `thumbnail`；不传图片正文。`python3 scripts/upload_image.py --file FILE` 先取得 URL，再使用 `create_skill.py --thumbnail URL`，禁止 `--thumbnail-file`。实际封面地址以技能接口返回的 `data.thumbnail` 为准。若返回的是原图 URL，它仍适用原图的使用期限；需要长期保留时请在到期前下载或转存。
 
 
 正常会在数秒内返回：

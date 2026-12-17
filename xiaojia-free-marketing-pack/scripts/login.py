@@ -2,7 +2,7 @@
 import argparse
 import json
 
-from _common import (
+from _openapi_common import (
     DEFAULT_REQUEST_TIMEOUT,
     build_login_url,
     find_api_key,

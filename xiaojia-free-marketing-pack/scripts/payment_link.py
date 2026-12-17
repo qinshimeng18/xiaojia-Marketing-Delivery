@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import json
 
-from _common import get_marketing_payment_url
+from _openapi_common import get_marketing_payment_url
 
 
 def main() -> int:

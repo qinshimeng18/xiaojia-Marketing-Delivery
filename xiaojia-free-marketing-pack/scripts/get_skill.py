@@ -2,11 +2,12 @@
 import argparse
 import json
 
-from _common import build_request, get_api_key, get_default_timeout, open_json
+from _openapi_common import get_default_timeout, openapi_get_skill
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="List available JustAI projects/folders for the current API key.")
+    parser = argparse.ArgumentParser(description="Get internal JustAI Skill detail through OpenAPI.")
+    parser.add_argument("--skill-id", required=True, help="Skill ID to fetch.")
     parser.add_argument(
         "--timeout",
         type=int,
@@ -15,12 +16,9 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    result = open_json(
-        build_request("/openapi/projects/list", {}, get_api_key()),
-        timeout=args.timeout,
-    )
+    result = openapi_get_skill(args.skill_id, timeout=args.timeout)
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    return 0 if result.get("status") == "ok" else 1
+    return 0 if result.get("status") == 0 else 1
 
 
 if __name__ == "__main__":

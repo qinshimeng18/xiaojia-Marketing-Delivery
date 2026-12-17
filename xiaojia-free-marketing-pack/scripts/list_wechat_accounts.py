@@ -2,7 +2,7 @@
 import argparse
 import json
 
-from _common import DEFAULT_REQUEST_TIMEOUT, openapi_wechat_bindings_list
+from _openapi_common import DEFAULT_REQUEST_TIMEOUT, openapi_wechat_bindings_list
 
 
 def main() -> int:

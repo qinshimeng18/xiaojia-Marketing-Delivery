@@ -2,12 +2,11 @@
 import argparse
 import json
 
-from _common import get_default_timeout, openapi_upload_image
+from _openapi_common import build_request, get_api_key, get_default_timeout, open_json
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Upload a local original image to COS and return its confirmed URL.")
-    parser.add_argument("--file", required=True, help="Local image path. Supports png, jpeg, and webp.")
+    parser = argparse.ArgumentParser(description="List available JustAI projects/folders for the current API key.")
     parser.add_argument(
         "--timeout",
         type=int,
@@ -16,7 +15,10 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    result = openapi_upload_image(args.file, timeout=args.timeout)
+    result = open_json(
+        build_request("/openapi/projects/list", {}, get_api_key()),
+        timeout=args.timeout,
+    )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result.get("status") == "ok" else 1
 

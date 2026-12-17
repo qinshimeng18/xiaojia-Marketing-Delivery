@@ -4,7 +4,7 @@ import argparse
 import json
 from urllib.error import HTTPError, URLError
 
-from _common import build_request, get_api_key, get_default_timeout, open_json, openapi_upload_image
+from _openapi_common import build_request, get_api_key, get_default_timeout, open_json, openapi_upload_image
 
 
 def main():

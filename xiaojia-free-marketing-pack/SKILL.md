@@ -79,8 +79,8 @@ allowed-tools: Bash
 
 ## 登录创作工作流
 
-1. 运行 `python3 scripts/openapi/login.py check`。已有登录凭据时使用账号内功能。若接口明确返回凭据失效，重新发起登录并确认授权。
-2. 需要登录时运行 `python3 scripts/openapi/login.py start`，把返回的 `login_url` 交给用户打开。用户完成授权后运行 `python3 scripts/openapi/login.py status --login-token TOKEN` 查询，使用上一步返回的 `login_token`。状态为 `pending` 时保持原登录链接。登录成功后直接继续，用户无需手动提供 API Key。
-3. 根据任务读取 [小加登录创作工作流](references/openapi-workflow.md)，从 `scripts/openapi/` 调用相应脚本。资料库或内部技能分别使用 `list_projects.py`、`list_skills.py` 查询。通过 `chat.py` 提交，通过 `chat_result.py` 获取结果。续聊或查询进度使用原 `conversation_id`。
+1. 运行 `python3 scripts/login.py check`。已有登录凭据时使用账号内功能。若接口明确返回凭据失效，重新发起登录并确认授权。
+2. 需要登录时运行 `python3 scripts/login.py start`，把返回的 `login_url` 交给用户打开。用户完成授权后运行 `python3 scripts/login.py status --login-token TOKEN` 查询，使用上一步返回的 `login_token`。状态为 `pending` 时保持原登录链接。登录成功后直接继续，用户无需手动提供 API Key。
+3. 根据任务读取 [小加登录创作工作流](references/openapi-workflow.md)，从 `scripts/` 调用相应的登录创作脚本。资料库或内部技能分别使用 `list_projects.py`、`list_skills.py` 查询。通过 `chat.py` 提交，通过 `chat_result.py` 获取结果。续聊或查询进度使用原 `conversation_id`。
 4. 小加账号的创作工具还支持图片和视频生成、账户下的资料库和技能管理。直接生图使用 `generate_image.py`。视频使用 `video.py`。需要增删内部技能或绑定公众号等账号操作时，按用户明确请求执行并遵守对应的确认和授权流程。
 5. 结果还在生成时给出实际状态和可用的会话链接，继续查询原任务。完成后交付实际的成品和网页版链接，图文同时提供标题、正文、图片和图片链接。

@@ -37,4 +37,4 @@ python3 scripts/poster_screenshot.py --content "把今天过成值得发光的�
 
 ## 登录后的营销创作
 
-按 [技能说明](SKILL.md) 使用 `scripts/openapi/login.py` 完成登录。登录后可使用资料库，创作营销方案、小红书图文、营销图片和视频。需要的命令、结果查询和交付方式见 [OpenAPI 创作工作流](references/openapi-workflow.md)。
+按 [技能说明](SKILL.md) 使用 `scripts/login.py` 完成登录。登录后可使用资料库，创作营销方案、小红书图文、营销图片和视频。需要的命令、结果查询和交付方式见 [OpenAPI 创作工作流](references/openapi-workflow.md)。

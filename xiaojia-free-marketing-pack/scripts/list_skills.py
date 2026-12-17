@@ -2,7 +2,7 @@
 import argparse
 import json
 
-from _common import build_request, get_api_key, get_default_timeout, open_json, parse_bool
+from _openapi_common import build_request, get_api_key, get_default_timeout, open_json, parse_bool
 
 
 def normalize_enabled(value):
