@@ -533,14 +533,32 @@ https://justailab.com/pages/agent/preview?conversation_id=<conversation_id>
 
 以下均为 POST。以本节的异步调用为脚本默认流程，批准和拒绝仍用非流式请求。
 
-1. `/openapi/agent/chat_submit` 提交 message，保存 conversation_id。对话和规划可带 reference_image_upload_ids（已确认直传的 ID，最多 9 个）、reference_conversation_id、language、text_model、image_model。billing_mode 可选 personal 或 team，团队可传 team_id。团队空间默认扣团队积分。视频规划另传 video_plan=true、可选 video_model。规划也可能产生费用。
-2. `/openapi/agent/chat_result` 只传 conversation_id。running 超时保留 ID 续查。error、failed 立即停止，保留 code 与 message，invalid_api_key 需重新登录。遇到 input_required 先处理确认。即使 completed，只要 content_type 为 agent_pending_action 也不可交付原始卡片。PPT 和 HTML 按下节交付。
+1. 不指定模型和语言时，`/openapi/agent/chat_submit` 提交 message，保存 conversation_id。指定 video_model、image_model、text_model 或 language 时一律使用 `/openapi/agent/chat_stream`（stream=true），收到 meta 立即记录 conversation_id，持续读到 done。此时即使要求立即返回也要消费流，以免中断制作。断流后凭 ID 查询，不重发。两种入口均可带 reference_image_upload_ids（已确认直传的 ID，最多 9 个）、reference_conversation_id。billing_mode 可选 personal 或 team，团队可传 team_id。团队空间默认扣团队积分。视频规划另传 video_plan=true，规划也可能产生费用。
+2. `/openapi/agent/chat_result` 只传 conversation_id。running 超时保留 ID 续查。error、failed 立即停止，保留 code 与 message，invalid_api_key 需重新登录。遇到 input_required 先处理确认。即使 completed，只要 content_type 为 agent_pending_action 也不可交付原始卡片。普通文本追问直接展示，非视频确认或找不到视频单时仅提供 web_url。已有 job_id 或动作、生成状态非 pending 时不得重新批准。PPT、HTML 和代码视频按下节交付。
 3. `/openapi/videos/result` 传 conversation_id，读取 action 的 action_id、revision、summary 和 display_estimated_credits，改价卡读取 quote_credits。缺报价只给 web_url。用户看过当前报价并明确同意后才调用 `/openapi/agent/chat_stream`，传 conversation_id、stream=false 和 pending_action。批准用 op=approve_pending_action、action_id、revision，按返回值附 price_confirmation_token。拒绝用 op=reject_pending_action 和 action_id。改版或改价重新确认。
 4. accepted、unknown、超时或断线只查 videos/result，不重发。仅 generation_status=completed 且有 video_urls 才交付。permission_denied 检查权限，creation_in_progress 查询现有任务，insufficient_credits 核对余额，member_monthly_credit_limit_exceeded 核对团队月限额。
 
 ## 代码视频与 PPT 导出
 
-- 视频规划在 chat_submit 传 video_plan=true。自动选择和代码视频加 allow_code_video=true，指定代码制作时消息前缀为「用代码制作：」。模型模式省略 allow_code_video，可传 video_model。以返回 action.params.creation_mode=code 为准。
+- 视频规划在上述入口传 video_plan=true。自动选择和代码视频加 allow_code_video=true，指定代码制作时消息前缀为「用代码制作：」。模型模式省略 allow_code_video，可传 video_model。以返回 action.params.creation_mode=code 为准。
 - 确认前展示 estimated_credit_range.min/max、reserve_credits、max_credits、billing_notice 和可选 balance_notice。credit_balance_low 为真且无余额文案时提醒余额偏低。批准即预占，排队期间同样占用。
 - videos/result 传 conversation_id 和已知的 action_id。queued、running 至少间隔 60 秒查询。paused 只展示 waiting_for_input.questions 和 message，转 web_url。failed 说明 error.message 与 billing.refunded_credits。completed 交付 video_urls 和 files 中的 name、url，非视频文件链接 5 分钟后过期。
 - chat_result 的 ppt/html 读取 result.components。HTML 可取 html 或给 web_url。PPT 展示 slide_count 和 slides 的 title。用户明确要文件且 result.export_available 为真时 POST `/openapi/ppt/export`，仅传 conversation_id 和可选 job_id（多份时指定）。返回 pptx_url、slide_count、job_id。ppt_pages_incomplete 时等待页面完成，ppt_too_many_slides、ppt_slide_invalid、ppt_export_failed 时说明原因并提供网页入口。
+
+## 回复附件、定时任务与积分
+
+- 轮询顶层读取 files（每项 name、url）和 scheduled_tasks。流式 result 从 data 读取，列表型 data 则从事件顶层读取。input_required 事件可同时携带两者。仅交付实际返回的附件，自有 COS 链接有效期 300 秒，过期重新查询最新轮次，签名链接不记入日志。
+- 轮询返回 status=input_required 且 input_required.type=video_confirmation 时直接取公开卡，保留改价事件的嵌套 action 与 price_confirmation_token，不读历史原始卡片。与旧版兼容的 videos/result 兜底仅在没有公开卡时使用。
+- SSE error、非流式 error 或轮询 failed 仍可能伴随已交付文件、图片和已创建任务。保留这些结果，不重新创建。insufficient_credits 或 member_monthly_credit_limit_exceeded 时展示 code、message 和可用的 credits_required、credits_current。仅 can_top_up=true 时说明 jump_info 的 modal_title、modal_content、action_list 中的 text、type、jump_paths、jump_paths_ios，禁止代付。
+
+定时任务仍由对话创建，先确认频率与费用。管理仅限本人，均使用 POST。
+
+| 路径 | 请求 | 返回 |
+|---|---|---|
+| `/openapi/scheduled_tasks/list` | limit 默认 50，范围 1～100，offset 从 0 起 | tasks、has_more，不含已取消任务 |
+| `/openapi/scheduled_tasks/detail` | task_id | task |
+| `/openapi/scheduled_tasks/pause` | task_id | task |
+| `/openapi/scheduled_tasks/resume` | task_id | task，恢复会继续执行 |
+| `/openapi/scheduled_tasks/delete` | task_id，客户端先让用户明确确认 | task.status=cancelled，不可恢复 |
+
+显示 task_id、title、status、next_run_at（北京时间）。无权或不存在返回 HTTP 404 task_not_found。状态变更断线后先查详情，不自动重发。

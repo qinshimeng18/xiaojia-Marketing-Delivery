@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import sys
 import time
+from http.client import IncompleteRead
 import tempfile
 import urllib.error
 import urllib.request
@@ -148,8 +149,6 @@ def persist_local_config(
     home: Path | None = None,
 ) -> Path:
     path = _candidate_config_paths(home=home)[0]
-    if path.parent:
-        path.parent.mkdir(parents=True, exist_ok=True)
 
     existing_config, _ = _load_local_config(home=home)
     config = dict(existing_config)
@@ -220,19 +219,17 @@ def get_api_key(
 
     config, _ = _load_local_config(home=home)
     config_value = str(config.get("api_key", "") or "").strip()
+    target = os.environ.get(BASE_URL_ENV_NAME, "").strip().rstrip("/")
+    origin = (config.get("base_url") or DEFAULT_BASE_URL).strip().rstrip("/")
     if config_value:
-        os.environ[API_KEY_ENV_NAME] = config_value
-        base_url_value = str(config.get("base_url", "") or "").strip()
-        if base_url_value:
-            os.environ[BASE_URL_ENV_NAME] = base_url_value
-        timeout_value = str(config.get("timeout", "") or "").strip()
-        if timeout_value:
-            os.environ[TIMEOUT_ENV_NAME] = timeout_value
+        if target and origin != target:
+            raise SystemExit("服务地址与保存的登录凭据不匹配，请重新登录。")
         return config_value
 
-    persisted_value = _read_api_key_from_shell_rc(shell_env=shell_env, home=home)
+    persisted_value = ""
+    if (target or origin) == DEFAULT_BASE_URL:
+        persisted_value = _read_api_key_from_shell_rc(shell_env=shell_env, home=home)
     if persisted_value:
-        os.environ[API_KEY_ENV_NAME] = persisted_value
         persist_local_config(
             api_key=persisted_value,
             timeout=timeout,
@@ -312,6 +309,8 @@ def open_json(request: urllib.request.Request, timeout: int, *, propagate_discon
         with urllib.request.urlopen(request, timeout=timeout) as response:
             body = response.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
+        if propagate_disconnect and exc.code == 404 and request.full_url.endswith("/videos/result"):
+            raise
         if propagate_disconnect and exc.code in (502, 503, 504):
             raise ConnectionError("网关响应异常") from exc
         error_body = exc.read().decode("utf-8", errors="replace")
@@ -548,6 +547,8 @@ def submit_chat(
     if form_data:
         submit_payload["form_data"] = form_data
 
+    if needs_stream(submit_payload):
+        return stream_chat(submit_payload, api_key, timeout)
     submit_request = build_request("/openapi/agent/chat_submit", submit_payload, api_key)
     return open_json(submit_request, timeout=timeout)
 
@@ -580,7 +581,7 @@ def poll_chat_result(
             status = result.get("status", "")
             if status in {"error", "failed", "input_required", "completed"} or result.get("content_type") == "agent_pending_action":
                 return chat_response(result, conversation_id, video_plan)
-        except (TimeoutError, urllib.error.URLError, ConnectionError, json.JSONDecodeError):
+        except CHAT_DISCONNECT:
             return pending_chat(conversation_id)
         if callable(progress_callback):
             progress_callback(result)
@@ -595,11 +596,28 @@ def pending_chat(conversation_id):
 
 
 def chat_response(result, conversation_id, video_plan=False):
-    if result.get("content_type") == "agent_pending_action" or (video_plan and result.get("status") == "completed"):
-        # 旧接口可能把内部确认卡标为完成，只取公开确认单。
+    if (result.get("input_required") or {}).get("type") == "video_confirmation":
+        result["result"] = None
+    elif (result.get("content_type") == "agent_pending_action" and not result.get("input_required")
+          and result.get("status") not in ("failed", "error")):
+        delivery = {k: result[k] for k in ("files", "scheduled_tasks") if k in result}
+        web = {**delivery, "status": "input_required", "conversation_id": conversation_id,
+               "web_url": build_marketing_conversation_url(conversation_id), "message": "请前往网页处理确认单。"}
+        if not conversation_id or result.get("branch") not in (None, "", "video"):
+            return web
         request = build_request("/openapi/videos/result", {"conversation_id": conversation_id}, get_api_key())
-        result = open_json(request, timeout=DEFAULT_REQUEST_TIMEOUT, propagate_disconnect=True)
-        if result.get("action") and result.get("status") == "ok":
+        try:
+            result = open_json(request, timeout=DEFAULT_REQUEST_TIMEOUT, propagate_disconnect=True)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return web
+            raise
+        except CHAT_DISCONNECT:
+            return pending_chat(conversation_id)
+        result = {**delivery, **result}
+        action = result.get("action")
+        if (result.get("status") == "ok" and action and not result.get("job_id")
+                and result.get("generation_status") in (None, "pending") and action.get("status") in (None, "pending")):
             result.update(status="input_required", message="请展示当前版本及报价，用户明确同意后才可批准。")
     result.setdefault("conversation_id", conversation_id)
     if result.get("code") == "invalid_api_key":
@@ -630,3 +648,65 @@ def chat_options(args):
             raise SystemExit(upload.get("message") or "参考图上传未完成")
         options.setdefault("reference_image_upload_ids", []).append(upload["upload_id"])
     return options
+
+
+CHAT_DISCONNECT = (TimeoutError, urllib.error.URLError, ConnectionError, IncompleteRead,
+                   UnicodeDecodeError, json.JSONDecodeError)
+
+
+def needs_stream(payload):
+    return any(payload.get(key) for key in ("language", "text_model", "video_model", "image_model"))
+
+
+def stream_chat(payload, api_key, timeout):
+    request = build_request("/openapi/agent/chat_stream", {**payload, "stream": True}, api_key)
+    cid = payload.get("conversation_id")
+    result = {"status": "completed"}
+    text = []
+    event = ""
+    deadline = time.monotonic() + timeout
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            for raw in response:
+                if time.monotonic() >= deadline:
+                    break
+                line = raw.decode().strip()
+                if line.startswith("event:"):
+                    event = line[6:].strip()
+                if not line.startswith("data:"):
+                    continue
+                data = json.loads(line[5:])
+                if event in ("result", "input_required"):
+                    body = data.get("data")
+                    for key in ("files", "scheduled_tasks"):
+                        items = data.get(key, body.get(key) if isinstance(body, dict) else None)
+                        if isinstance(items, list):
+                            result[key] = items
+                if event == "meta":
+                    cid = data["conversation_id"]
+                    result.update(data)
+                    print(f"已提交，会话 {cid}", file=sys.stderr, flush=True)
+                elif event == "message":
+                    text.append(data.get("content", ""))
+                elif event == "result":
+                    result.update(content_type=data.get("content_type"), result=data.get("data"))
+                elif event == "input_required":
+                    result.update(status="input_required", input_required=data)
+                elif event == "error":
+                    result.update(data)
+                    result["status"] = "error"
+                elif event == "done":
+                    if data.get("finish_reason") == "error":
+                        result["status"] = "error"
+                    if text:
+                        result["text"] = "".join(text)
+                    if cid:
+                        result["web_url"] = build_marketing_conversation_url(cid)
+                    return result
+    except urllib.error.HTTPError as exc:
+        raise SystemExit(f"请求失败 HTTP {exc.code}") from exc
+    except CHAT_DISCONNECT:
+        pass
+    if cid:
+        return pending_chat(cid)
+    raise SystemExit("未收到会话 ID，提交状态未知，请在网页核实，禁止重发。")

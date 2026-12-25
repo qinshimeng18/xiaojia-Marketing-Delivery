@@ -25,6 +25,9 @@ const HELP = `小加 CLI — 原有 Skill / OpenAPI 的轻量命令行封装
   xiaojia preview HTTPS_URL              显示已有图片，不重新生成
   xiaojia models                         查询账号可用模型
   xiaojia projects | skills | credits    查询资料库、技能或积分
+  xiaojia tasks list [--limit N] [--offset N]
+  xiaojia tasks detail|pause|resume TASK_ID
+  xiaojia tasks delete TASK_ID --confirm  用户明确确认后删除，不可恢复
   xiaojia ppt export ID [--job-id JOB]    导出 PPTX
   xiaojia video plan "视频需求" [--engine auto|code|model] [--video-model ID]  生成方案，暂不提交视频生成
   xiaojia video result ID [--action ACTION]                查询方案或视频结果
@@ -71,6 +74,7 @@ export async function main(argv = process.argv.slice(2)) {
     output: { type: 'string' }, download: { type: 'string' }, conversation: { type: 'string' },
     project: { type: 'string', multiple: true }, skill: { type: 'string', multiple: true },
     model: { type: 'string' }, scale: { type: 'string' }, action: { type: 'string' },
+    limit: { type: 'string' }, offset: { type: 'string' },
     'job-id': { type: 'string' }, engine: { type: 'string' },
     'billing-mode': { type: 'string' }, 'team-id': { type: 'string' },
     'image-file': { type: 'string', multiple: true }, 'reference-conversation-id': { type: 'string', multiple: true },
@@ -84,7 +88,7 @@ export async function main(argv = process.argv.slice(2)) {
   const command = positionals[0]
   if (values['job-id'] !== undefined && (command !== 'ppt' || positionals[1] !== 'export')) throw new Error('--job-id 仅用于 ppt export')
   if ((values.engine || values['video-model']) && (command !== 'video' || positionals[1] !== 'plan')) throw new Error('--engine 和 --video-model 仅用于视频规划')
-  if (!['login', 'doctor', 'chat', 'chat-result', 'image', 'upload-image', 'image-result', 'preview', 'models', 'projects', 'skills', 'credits', 'ppt', 'video'].includes(command)) {
+  if (!['login', 'doctor', 'chat', 'chat-result', 'image', 'upload-image', 'image-result', 'preview', 'models', 'projects', 'skills', 'credits', 'tasks', 'ppt', 'video'].includes(command)) {
     throw new Error('未知命令；本地 Agent 已移除，请用 xiaojia chat "需求" 或 xiaojia --help')
   }
   const controller = new AbortController()
@@ -176,6 +180,14 @@ export async function main(argv = process.argv.slice(2)) {
     }
     if (command === 'chat') { await emit(await client.chat({ ...await planOptions(), message: positionals.slice(1).join(' '), conversationId: values.conversation, projectIds: values.project || [], skillIds: values.skill || [], ...options })); return }
     if (command === 'image') { await emit(await client.generateImage({ prompt: positionals.slice(1).join(' '), conversationId: values.conversation, model: values.model, picScale: values.scale, ...options })); return }
+    if (command === 'tasks') {
+      const [, operation, taskId] = positionals
+      if (positionals.length > 3) throw new Error('一次只能操作一个任务')
+      await emit(await client.scheduledTasks({ operation, taskId, confirmed: values.confirm,
+        limit: values.limit === undefined ? undefined : Number(values.limit),
+        offset: values.offset === undefined ? undefined : Number(values.offset), ...options }))
+      return
+    }
     if (command === 'ppt') {
       if (positionals[1] !== 'export' || positionals.length !== 3) throw new Error('请使用 xiaojia ppt export ID [--job-id JOB]')
       await emit(await client.exportPpt({ conversationId: positionals[2], jobId: values['job-id'], ...options }))
@@ -211,9 +223,32 @@ function validModelQuote(value) {
 }
 
 export function humanResult(result, json) {
-  if (result.pptx_url) return result.pptx_url
+  if (result.pptx_url) return '演示文稿已导出。'
+  const tasks = result.tasks || result.scheduled_tasks || (result.task ? [result.task] : [])
+  const lines = tasks.map(task => [task.task_id, task.title, task.status,
+    task.next_run_at && `下次执行（北京时间）${task.next_run_at}`].filter(Boolean).join(' · '))
+  if (result.has_more) lines.push('还有任务，请用 --offset 继续查询。')
+  if (['insufficient_credits', 'member_monthly_credit_limit_exceeded'].includes(result.code)) {
+    lines.push(result.code, result.message)
+    if (result.credits_required != null) lines.push(`需要 ${result.credits_required} 积分`)
+    if (result.credits_current != null) lines.push(`当前 ${result.credits_current} 积分`)
+    if (result.code === 'member_monthly_credit_limit_exceeded') lines.push('请联系团队管理员。')
+    if (result.can_top_up === true) {
+      lines.push(result.jump_info?.modal_title, result.jump_info?.modal_content)
+      for (const item of result.jump_info?.action_list || []) lines.push([item.text, item.type, item.jump_paths, item.jump_paths_ios].filter(Boolean).join(' '))
+    }
+    return [...lines, result.web_url].filter(Boolean).join('\n')
+  }
+  if (result.tasks || result.task) return lines.join('\n') || '暂无任务。'
+  if (result.files?.length) lines.push('附件链接有效期有限，请及时下载，过期可重新查询。')
+  const detail = resultDetail(result, lines.length ? '' : json)
+  if (lines.length && result.web_url && !detail.includes(result.web_url)) lines.push(result.web_url)
+  return [...lines, detail].filter(Boolean).join('\n')
+}
+
+function resultDetail(result, json) {
   const type = result.content_type || result.branch
-  if (['ppt', 'html'].includes(type) && result.status && result.status !== 'completed') {
+  if (['ppt', 'html'].includes(type) && result.status && !['ok', 'completed'].includes(result.status)) {
     return [result.status, result.message, result.web_url].filter(Boolean).join('\n')
   }
   if (type === 'html' && result.web_url) return result.web_url

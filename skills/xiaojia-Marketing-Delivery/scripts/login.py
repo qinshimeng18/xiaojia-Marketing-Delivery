@@ -31,7 +31,13 @@ def main():
         return 0
     if not path.is_file():
         raise SystemExit("请先运行 login.py start")
-    state = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(state, dict) or not state.get("base") or not state.get("token"):
+            raise ValueError
+    except ValueError:
+        path.unlink(missing_ok=True)
+        raise SystemExit("登录状态损坏，请重新登录") from None
     if state["base"] != base:
         raise SystemExit("服务地址变化，请重新登录")
     result = get_login_result(state["token"], timeout=20)
@@ -44,6 +50,7 @@ def main():
     if status in {"pending", "waiting"}:
         print('{"status":"pending"}')
         return 2
+    path.unlink(missing_ok=True)
     raise SystemExit("登录失败或已过期，请重新登录")
 
 

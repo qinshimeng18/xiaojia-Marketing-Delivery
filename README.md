@@ -1,6 +1,8 @@
 # xiaojia-Marketing-Delivery
 
-可用小加制作 PPT、演示文稿、网页、科普视频和营销内容。源码支持 `xiaojia video plan "需求" --engine code` 和 `xiaojia ppt export ID --job-id JOB --download DIR`。代码视频的附带文件链接 5 分钟后过期。请核对已安装包的版本和命令帮助。
+可用小加制作 PPT、演示文稿、网页、科普视频和营销内容。源码支持 `xiaojia video plan "需求" --engine code` 和 `xiaojia ppt export ID --job-id JOB --download DIR`。代码视频的附带文件链接 5 分钟后过期。用 `xiaojia chat-result ID --download DIR` 下载回复附件。
+
+用 `xiaojia tasks list --limit 50 --offset 0` 查看本人定时任务，用 `xiaojia tasks detail ID` 查看详情。pause 暂停，resume 恢复后可能继续扣费。删除不可恢复，仅在明确确认目标后执行 `xiaojia tasks delete ID --confirm`。请核对已安装包的版本和命令帮助。
 
 ![AI Skill](https://img.shields.io/badge/AI%20Skill-Marketing-black)
 ![Xiaohongshu Ready](https://img.shields.io/badge/Xiaohongshu-Ready-red)

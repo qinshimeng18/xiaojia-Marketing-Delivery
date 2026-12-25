@@ -42,6 +42,7 @@ test('plugin registers the full Xiaojia tool surface and bundled skill', async (
       'xiaojia_image_result',
       'xiaojia_credits',
       'xiaojia_models',
+      'xiaojia_scheduled_tasks',
       'xiaojia_export_ppt',
       'xiaojia_video',
     ],
@@ -274,4 +275,20 @@ test('插件异步视频规划同时保留引擎、付款方和图片', async t 
   assert.equal(calls[0].body.allow_code_video, undefined)
   assert.equal(calls[0].body.team_id, '7')
   assert.deepEqual(calls[0].body.reference_image_upload_ids, ['img'])
+})
+
+test('插件删除必须明确确认，不向服务端发送确认标志', async t => {
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push({ url, body: JSON.parse(options.body) })
+    return Response.json({ status: 'ok', task: { task_id: 'ast_1', status: 'cancelled' } })
+  })
+  const { ctx, tools } = fakeContext()
+  apply(ctx, { apiKey: 'test' })
+  const tool = tools.find(item => item.name === 'xiaojia_scheduled_tasks')
+  const args = { operation: 'delete', task_id: 'ast_1' }
+  await assert.rejects(tool.execute(args, {}), /确认/)
+  assert.equal(calls.length, 0)
+  assert.equal((await tool.execute({ ...args, confirmed: true }, {})).task.status, 'cancelled')
+  assert.deepEqual(calls[0].body, { task_id: 'ast_1' })
 })

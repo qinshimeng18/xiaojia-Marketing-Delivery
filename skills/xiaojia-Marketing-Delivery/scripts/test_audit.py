@@ -48,6 +48,7 @@ class Audit(unittest.TestCase):
             path = _common.persist_local_config('test', home=home)
             self.assertEqual(path,home/'.xiaojia/config.json')
             self.assertEqual(path.stat().st_mode & 0o777,0o600)
+            self.assertEqual(path.parent.stat().st_mode & 0o777,0o700)
             self.assertEqual(_common.get_api_key(home=home,auto_login=False),'test')
 
     def test_image(self):
@@ -84,3 +85,103 @@ class Audit(unittest.TestCase):
             result = _common.poll_chat_result('c')
             self.assertEqual(result['conversation_id'],'c')
             self.assertEqual(result['status'],'running')
+
+    def test_origin(self):
+        for base in ['https://other.test', None]:
+            with self.subTest(base=base), TemporaryDirectory() as tmp, patch.dict(os.environ, {'JUSTAI_OPENAPI_BASE_URL':'https://dev.test'}, clear=True):
+                home = Path(tmp)
+                (home/'.xiaojia').mkdir()
+                (home/'.xiaojia/config.json').write_text(json.dumps({'base_url':base,'api_key':'wrong'}))
+                (home/'.zshrc').write_text('export JUSTAI_OPENAPI_API_KEY="wrong"')
+                with self.assertRaises(SystemExit):
+                    _common.get_api_key(home=home, auto_login=False)
+                self.assertEqual(_common.get_base_url(), 'https://dev.test')
+
+    def test_text_and_actions(self):
+        from urllib.error import HTTPError
+        with patch('_common.get_api_key',return_value='test'), patch('_common.open_json') as send:
+            text = _common.chat_response({'status':'completed','text':'问题'},'c',True)
+            send.assert_not_called()
+            self.assertEqual(text['text'],'问题')
+            card = {'status':'completed','content_type':'agent_pending_action','result':{'private':1}}
+            send.side_effect = HTTPError('https://example.test',404,'missing',{},None)
+            web = _common.chat_response(card,'c')
+            self.assertNotIn('result',web)
+            self.assertIn('web_url',web)
+            send.side_effect = None
+            for state in [{'job_id':'j'},{'generation_status':'completed'},{'action':{'status':'rejected'}}]:
+                send.return_value = {'status':'ok','action':{'action_id':'a'},**state}
+                self.assertEqual(_common.chat_response(card,'c')['status'],'ok')
+
+    def test_model_stream(self):
+        frames = b'event: meta\ndata: {"conversation_id":"c"}\n\n'
+        with patch('_common.get_api_key',return_value='test'), patch('urllib.request.urlopen',return_value=io.BytesIO(frames)) as send:
+            result = _common.submit_chat('test',options={'language':'en'})
+            self.assertTrue(send.call_args.args[0].full_url.endswith('/chat_stream'))
+            self.assertEqual(result['conversation_id'],'c')
+            self.assertEqual(result['status'],'running')
+
+    def test_disconnects(self):
+        from http.client import IncompleteRead
+        for error in [IncompleteRead(b'x'), UnicodeDecodeError('utf-8', b'\xff', 0, 1, '截断')]:
+            with patch('_common.get_chat_result', side_effect=error):
+                self.assertEqual(_common.poll_chat_result('c')['status'], 'running')
+            with patch('_common.open_json', side_effect=error), patch('_common.get_api_key', return_value='test'):
+                self.assertEqual(_common.chat_response({'content_type':'agent_pending_action'}, 'c')['status'], 'running')
+
+    def test_login_cleanup(self):
+        import login
+        with TemporaryDirectory() as tmp, patch.dict(os.environ, {'HOME': tmp}, clear=True), patch('sys.argv',['login','status']):
+            path = Path(tmp)/'.xiaojia/config.pending.json'
+            path.parent.mkdir()
+            for raw in ['{', json.dumps({'base':_common.DEFAULT_BASE_URL,'token':'x'})]:
+                path.write_text(raw)
+                with patch('login.get_login_result', return_value={'status':'expired'}), self.assertRaises(SystemExit):
+                    login.main()
+                self.assertFalse(path.exists())
+
+    def test_sse_followup(self):
+        raw = 'event: meta\ndata: {"conversation_id":"c"}\n\nevent: message\ndata: {"content":"问题"}\n\nevent: done\ndata: {"finish_reason":"stop"}\n\n'
+        with patch('urllib.request.urlopen', return_value=io.BytesIO(raw.encode())) as send:
+            result = _common.stream_chat({'image_model':'i'},'test',30)
+            self.assertEqual(result['text'],'问题')
+            self.assertEqual(result['status'],'completed')
+            send.assert_called_once()
+
+    def test_nonplan_options(self):
+        for option in ['--language','--text-model','--image-model','--team-id','--reference-conversation-id','--billing-mode']:
+            with patch('sys.argv',['video','result','--conversation-id','c',option,'team']), patch('video.get_api_key') as key, contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                video.main()
+            key.assert_not_called()
+
+    def test_scheduled(self):
+        import scheduled_tasks
+        with patch('scheduled_tasks.get_api_key',return_value='test'),patch('scheduled_tasks.open_json',return_value={'status':'ok'}) as send, contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            with patch('sys.argv',['tasks','delete','ast_1']), self.assertRaises(SystemExit):
+                scheduled_tasks.main()
+            send.assert_not_called()
+            for operation in ['pause','resume','detail','delete']:
+                with patch('sys.argv',['tasks',operation,'ast_1']+(['--confirm'] if operation=='delete' else [])):
+                    scheduled_tasks.main()
+                    self.assertEqual(json.loads(send.call_args.args[0].data),{'task_id':'ast_1'})
+                    self.assertTrue(send.call_args.args[0].full_url.endswith('/scheduled_tasks/'+operation))
+
+    def test_delivery(self):
+        frames = [('meta',{'conversation_id':'c'}),('result',{'data':[],'files':[{'name':'报告','url':'https://example.org/f'}],'scheduled_tasks':[{'task_id':'ast_1'}]}),('error',{'code':'insufficient_credits','can_top_up':False}),('done',{'finish_reason':'error'})]
+        raw = ''.join(f'event: {event}\ndata: {json.dumps(data)}\n\n' for event,data in frames)
+        with patch('urllib.request.urlopen',return_value=io.BytesIO(raw.encode())):
+            result = _common.stream_chat({},'test',20)
+            self.assertEqual(result['status'],'error')
+            self.assertEqual(result['files'][0]['name'],'报告')
+            self.assertEqual(result['scheduled_tasks'][0]['task_id'],'ast_1')
+
+    def test_live_card(self):
+        card = {'type':'video_confirmation','action_id':'a','revision':3}
+        result = {'status':'input_required','input_required':card,'content_type':'agent_pending_action',
+                  'result':{'private':1},'scheduled_tasks':[{'task_id':'ast_1'}]}
+        with patch('_common.get_chat_result',return_value=result),patch('_common.open_json') as send:
+            actual = _common.poll_chat_result('c')
+            self.assertEqual(actual['input_required'],card)
+            self.assertIsNone(actual['result'])
+            self.assertEqual(actual['scheduled_tasks'][0]['task_id'],'ast_1')
+            send.assert_not_called()

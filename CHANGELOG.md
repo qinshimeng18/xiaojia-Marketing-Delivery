@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- 支持交付回复附件、读取公开视频确认卡和积分错误，新增本人定时任务查询、暂停、恢复与确认删除。
 - 代码视频支持按动作查询、余额提示及附带文件下载，PPT 支持导出。需服务端上线后发布。
 
 ## 0.3.0（待发布）

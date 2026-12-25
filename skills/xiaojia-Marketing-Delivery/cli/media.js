@@ -32,7 +32,14 @@ export function collectArtifacts(value) {
       if (url) found.set(url, { type: /\.(mp4|webm)$/i.test(new URL(url).pathname) ? 'video' : 'image', url })
     } else if (Array.isArray(item)) item.forEach(child => visit(child, depth + 1))
     else if (item && typeof item === 'object') {
-      if (item.error || item.denied || item.uncertain || ['failed', 'error'].includes(item.status) || item.generation_status === 'failed') return
+      if (item.error || item.denied || item.uncertain || item.generation_status === 'failed') return
+      if (['failed', 'error'].includes(item.status)) {
+        if (['insufficient_credits', 'member_monthly_credit_limit_exceeded'].includes(item.code)) {
+          if (Array.isArray(item.files)) for (const file of item.files) addFile(file?.url, file?.name)
+          visit(item.result, depth + 1)
+        }
+        return
+      }
       if (item.pptx_url) addFile(item.pptx_url, 'presentation.pptx')
       if (Array.isArray(item.files)) {
         for (const file of item.files) addFile(file?.url, file?.name)

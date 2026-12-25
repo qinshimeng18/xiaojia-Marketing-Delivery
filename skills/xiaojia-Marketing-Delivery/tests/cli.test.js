@@ -120,6 +120,12 @@ test('CLI 直接调用图片/对话/视频 API，不运行本地 Agent、不写�
     let raw = ''; for await (const chunk of req) raw += chunk
     calls.push({ path: req.url, body: JSON.parse(raw || '{}') })
     res.setHeader('Content-Type', 'application/json')
+    if (calls.at(-1).body.stream === true) {
+      res.setHeader('Content-Type', 'text/event-stream')
+      res.write('event: meta\ndata: {"conversation_id":"v1"}\n\n')
+      res.end('event: input_required\ndata: {"action_id":"a1","revision":1}\n\nevent: done\ndata: {"finish_reason":"input_required"}\n\n')
+      return
+    }
     const responses = {
       '/openapi/models': { models: { video: [{ id: 'm1' }] } },
       '/openapi/images/generate': { status: 'ok', generation_status: 'completed', picture_urls: [url] },
@@ -151,6 +157,8 @@ test('CLI 直接调用图片/对话/视频 API，不运行本地 Agent、不写�
   assert.deepEqual(calls.at(-1).body, { conversation_id: 'c', job_id: 'j' })
   const plan = await runCLI(['video', 'plan', '宣传视频', '--video-model', 'm1', '--json'], env)
   assert.equal(plan.code, 0, plan.stderr)
+  assert.equal(JSON.parse(plan.stdout).input_required.action_id, 'a1')
+  assert.equal(calls.find(call => call.body.video_plan).path, '/openapi/agent/chat_stream')
   assert.equal(calls.find(call => call.body.video_plan).body.video_model, 'm1')
   assert.equal(calls.find(call => call.body.video_plan).body.video_plan, true)
   const before = calls.length
@@ -285,4 +293,39 @@ test('暂停只显示问题和消息', () => {
   assert.match(text, /请选择画幅/)
   assert.match(text, /确认后继续/)
   assert.doesNotMatch(text, /内部字段|questions/)
+})
+
+test('非流式 PPT 状态、链接去重与积分不足后的已建任务', () => {
+  const deck = { type: 'ppt', slide_count: 2, job_id: 'j' }
+  assert.match(humanResult({ status: 'ok', branch: 'ppt', result: { components: [deck] } }, ''), /2 页/)
+  assert.doesNotMatch(humanResult({ pptx_url: 'https://example.org/f' }, ''), /https:/)
+  const result = { status: 'failed', code: 'insufficient_credits', message: '不足', credits_required: 12, credits_current: 0,
+    scheduled_tasks: [{ task_id: 'ast_1', title: '日报', status: 'active' }],
+    files: [{ name: '报告', url: 'https://example.org/report' }],
+    jump_info: { action_list: [{ text: '充值入口', jump_paths: '/pages/pay' }] } }
+  assert.equal(collectArtifacts(result)[0].name, '报告')
+  const output = humanResult(result, '')
+  for (const term of ['ast_1','日报','不足','12','0']) assert.ok(output.includes(term))
+  assert.doesNotMatch(output, /充值入口/)
+  assert.match(humanResult({ ...result, can_top_up: true }, ''), /充值入口/)
+})
+
+test('CLI 定时任务分页与确认删除', async t => {
+  const home = await fixture(t), calls = []
+  const server = createServer(async (req, res) => {
+    let raw = ''
+    for await (const chunk of req) raw += chunk
+    calls.push([req.url, JSON.parse(raw)])
+    res.end(JSON.stringify({ status: 'ok', tasks: [{ task_id: 'ast_1', title: '日报', status: 'active' }] }))
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => server.close(resolve)))
+  const env = { HOME: home, XIAOJIA_BASE_URL: `http://127.0.0.1:${server.address().port}`, XIAOJIA_API_KEY: 'test' }
+  assert.match((await runCLI(['tasks','list','--limit','10','--offset','2'],env)).stdout,/日报/)
+  assert.equal((await runCLI(['tasks','delete','ast_1'],env)).code,1)
+  assert.equal((await runCLI(['tasks','delete','ast_1','--confirm'],env)).code,0)
+  assert.deepEqual(calls, [
+    ['/openapi/scheduled_tasks/list',{limit:10,offset:2}],
+    ['/openapi/scheduled_tasks/delete',{task_id:'ast_1'}],
+  ])
 })

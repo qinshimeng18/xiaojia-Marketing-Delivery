@@ -10,7 +10,10 @@ description: 当用户要做 PPT、演示文稿、网页、科普视频、讲解
 ## 核心流程
 
 - PPT、网页和科普视频需求过短时先问清主题、受众、页数或时长。提交前说明规划本身可能扣积分（含参考图），生图直接扣费。团队空间默认使用团队积分，报价时说明付款方，不确定时先核实。用户不想引用资料库时在需求中明确写出，不能保证完全关闭自动参考。
-- 定时任务会持续扣费。提交创建请求前说明频率和费用，取得明确同意后再创建，成功后告知用户并给 web_url，进入小加网页的定时任务管理。上传文档或视频附件、停止任务、回答制作提问和管理定时任务请到网页。
+- 定时任务会持续扣费。创建前说明频率和费用，用户明确同意才在对话中创建。拿到 scheduled_tasks 后交付标题、task_id、状态、下次执行时间（北京时间）和 web_url。即使后续报错也要先说明已建任务，禁止重复创建。
+- 使用 `xiaojia_scheduled_tasks` 管理本人任务。list 分页，detail 查看详情，pause 暂停，resume 恢复前告知后续费用。删除不可恢复，先核对并展示具体任务 ID 和标题，用户明确确认删除该任务后才可用 delete 和 `confirmed=true`。超时只查详情。上传文档或视频附件、停止当前制作、回答制作提问请到网页。
+- files 逐项交付 name 和 url，自有 COS 链接 5 分钟过期，请及时下载，过期后重新查询最新轮次。不要把签名链接写入日志。积分不足时保留已交付内容，说明 credits_current、credits_required。仅 can_top_up=true 时展示 jump_info.action_list 引导，不代用户付款。成员月度额度不足联系团队管理员。
+- status=input_required 且 input_required.type=video_confirmation 时直接使用公开确认卡，保留最新 revision 和改价令牌，不重复取卡。
 - 正文提到附件却没有文件时给 web_url，不得声称已交付。agent_pending_action 即使标为 completed 也不是成品，转查视频公开确认单，非视频确认去网页处理。超时只凭会话 ID 续查，禁止重发。
 - 用 xiaojia_chat_result 续查。参考图通过客户端直传后传 reference_image_upload_ids，付款方用 billing_mode 和 team_id 指定。
 

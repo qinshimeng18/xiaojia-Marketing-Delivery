@@ -229,7 +229,7 @@ test('规划 300 秒未完成保留 ID，下一次只查询即可取卡', async 
     jsonResponse({ status: 'ok', action: { action_id: 'a' } }),
   ], calls) })
   const pending = await client.chat({ message: '宣传', videoPlan: true })
-  assert.match(pending.message, /仍在生成.*chat-result c/s)
+  assert.match(pending.message, /仍在生成.*xiaojia_chat_result/s)
   assert.equal(pending.conversation_id, 'c')
   assert.equal((await client.pollChat('c')).status, 'input_required')
   assert.equal(calls.filter(item => item.url.endsWith('chat_submit')).length, 1)
@@ -249,4 +249,82 @@ test('导出至少允许 150 秒', async () => {
   const client = new XiaojiaClient()
   client.request = async (path, payload, options) => options
   assert.ok((await client.exportPpt({ conversationId: 'c' })).timeoutMs >= 150000)
+})
+
+test('指定模型或语言走流式接口，断流保留 meta 且不重发', async () => {
+  for (const options of [{ videoPlan: true, videoModel: 'seed' }, { imageModel: 'i' }, { textModel: 't' }, { language: 'en' }]) {
+    const calls = [], ids = []
+    const response = new Response('event: meta\ndata: {"conversation_id":"c"}\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
+    const client = new XiaojiaClient({ apiKey: 'test', fetchImpl: queuedFetch([response], calls) })
+    const result = await client.chat({ ...options, message: '需求', onSubmitted: id => ids.push(id) })
+    assert.equal(calls.length, 1)
+    assert.match(calls[0].url, /chat_stream$/)
+    assert.equal(JSON.parse(calls[0].options.body).stream, true)
+    assert.deepEqual(ids, ['c'])
+    assert.equal(result.conversation_id, 'c')
+    assert.equal(result.status, 'running')
+  }
+})
+
+test('追问保留原文，非视频确认单仅引导网页，已执行动作不再要求批准', async () => {
+  const client = new XiaojiaClient({ apiKey: 'test', fetchImpl: queuedFetch([jsonResponse({ code: 'video_not_found' }, 404)]) })
+  const reply = await client.chatResponse({ status: 'completed', text: '想做什么？' }, 'c', { videoPlan: true })
+  assert.equal(reply.text, '想做什么？')
+  const card = { status: 'completed', content_type: 'agent_pending_action', result: { private: true } }
+  const web = await client.chatResponse(card, 'c')
+  assert.equal(web.status, 'input_required')
+  assert.ok(web.web_url)
+  assert.equal(web.result, undefined)
+  for (const state of [{ job_id: 'j' }, { action: { status: 'rejected' } }, { generation_status: 'running' }]) {
+    client.fetchImpl = queuedFetch([jsonResponse({ status: 'ok', action: { action_id: 'a' }, ...state })])
+    assert.equal((await client.chatResponse(card, 'c')).status, 'ok')
+  }
+})
+
+test('流式规划保留公开确认卡与付款方，meta 只回调一次', async () => {
+  const events = 'event: meta\ndata: {"conversation_id":"c","billing_mode":"team"}\n\nevent: input_required\ndata: {"type":"video_confirmation","action_id":"a","revision":1}\n\nevent: done\ndata: {"finish_reason":"input_required"}\n\n'
+  const ids = []
+  const client = new XiaojiaClient({ apiKey: 'test', fetchImpl: queuedFetch([
+    new Response(events, { headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } }),
+  ]) })
+  const result = await client.chat({ videoPlan: true, videoModel: 'seed', message: '宣传', onSubmitted: id => ids.push(id) })
+  assert.deepEqual(ids, ['c'])
+  assert.equal(result.input_required.action_id, 'a')
+  assert.equal(result.billing_mode, 'team')
+  assert.equal(result.status, 'input_required')
+})
+
+test('导出空任务 ID 和定时任务管理只传契约字段，删除须明确确认', async () => {
+  const calls = []
+  const client = new XiaojiaClient({ apiKey: 'test', fetchImpl: queuedFetch(Array.from({length:6}, () => jsonResponse({status:'ok'})), calls) })
+  await client.exportPpt({ conversationId: 'c', jobId: null })
+  await assert.rejects(client.scheduledTasks({ operation:'delete', taskId:'ast_1' }), /确认/)
+  await client.scheduledTasks({ operation:'list', limit:10, offset:2 })
+  for (const operation of ['detail','pause','resume','delete']) {
+    await client.scheduledTasks({ operation, taskId:'ast_1', confirmed:true })
+    assert.ok(calls.at(-1).url.endsWith('/scheduled_tasks/' + operation))
+    assert.deepEqual(JSON.parse(calls.at(-1).options.body),{task_id:'ast_1'})
+  }
+  assert.deepEqual(JSON.parse(calls[1].options.body),{limit:10,offset:2})
+  assert.equal(calls.length,6)
+})
+
+test('流式结果后积分错误仍保留文件和已建任务，轮询直接使用公开确认单', async () => {
+  const events = [
+    ['meta',{conversation_id:'c'}],
+    ['result',{content_type:'files',data:{files:[{name:'报告',url:'https://example.org/r'}],scheduled_tasks:[{task_id:'ast_1'}]}}],
+    ['error',{code:'insufficient_credits',can_top_up:true,credits_current:0}],
+    ['done',{finish_reason:'error'}],
+  ].map(([event,data]) => 'event: '+event+'\ndata: '+JSON.stringify(data)+'\n\n').join('')
+  const card = {type:'video_confirmation',action_id:'a',revision:2}
+  const client = new XiaojiaClient({apiKey:'test',fetchImpl:queuedFetch([
+    new Response(events,{headers:{'Content-Type':'text/event-stream'}}),
+    jsonResponse({status:'input_required',content_type:'agent_pending_action',input_required:card}),
+  ])})
+  const result = await client.chat({message:'报告',language:'zh'})
+  assert.equal(result.status,'error')
+  assert.equal(result.credits_current,0)
+  assert.equal(result.files[0].name,'报告')
+  assert.equal(result.scheduled_tasks[0].task_id,'ast_1')
+  assert.deepEqual((await client.pollChat('c')).input_required,card)
 })

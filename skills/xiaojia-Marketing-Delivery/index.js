@@ -128,7 +128,7 @@ function registerTools(ctx, client) {
       skill_ids: { type: 'array', items: { type: 'string' }, description: 'Optional Xiaojia Skill ids to preload.' },
       form_id: { type: 'string', description: 'Form id returned when Xiaojia requests structured input.' },
       form_data: { type: 'object', additionalProperties: true, description: 'Structured values for form_id.' },
-      wait_for_completion: { type: 'boolean', description: 'Wait for the final result. Defaults to true.' },
+      wait_for_completion: { type: 'boolean', description: '默认等待结果。指定模型或语言时需读完流，无法提前返回。' },
       timeout_seconds: { type: 'integer', description: 'Total polling timeout in seconds.' },
     },
     output: jsonOutput,
@@ -312,6 +312,21 @@ function registerTools(ctx, client) {
     output: jsonOutput,
     execute(args, exec) {
       return client.listModels({ signal: exec.signal })
+    },
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'xiaojia_scheduled_tasks',
+    description: '查看、暂停、恢复或删除本人定时任务。恢复可能持续扣费。删除不可恢复，须先展示任务 ID 和标题，用户明确同意删除该任务后才传 confirmed=true。',
+    parameters: {
+      operation: { type: 'string', required: true, enum: ['list', 'detail', 'pause', 'resume', 'delete'] },
+      task_id: { type: 'string' }, confirmed: { type: 'boolean' },
+      limit: { type: 'integer' }, offset: { type: 'integer' },
+    },
+    output: jsonOutput,
+    execute(args, exec) {
+      return client.scheduledTasks({ operation: args.operation, taskId: args.task_id, limit: args.limit,
+        offset: args.offset, confirmed: args.confirmed, signal: exec.signal })
     },
   }))
 
