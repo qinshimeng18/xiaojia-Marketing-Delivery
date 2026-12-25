@@ -549,8 +549,34 @@ def submit_chat(
 
     if needs_stream(submit_payload):
         return stream_chat(submit_payload, api_key, timeout)
-    submit_request = build_request("/openapi/agent/chat_submit", submit_payload, api_key)
-    return open_json(submit_request, timeout=timeout)
+    return submit_async(submit_payload, api_key, timeout)
+
+
+def unknown_chat(cid, received_meta=False):
+    result = {"status": "running"} if received_meta else {"status": "pending", "submission_status": "unknown"}
+    if cid:
+        result.update(conversation_id=cid, web_url=build_marketing_conversation_url(cid))
+        hint = f"请查询 python3 scripts/chat_result.py --conversation-id {cid}，核对本轮记录。"
+    else:
+        hint = "未收到会话 ID，无法直接查询。请到小加网页版的历史会话按提交时间和内容核实。"
+    message = "已收到会话 ID，最终结果未知，不要重发。" if received_meta else "提交结果未知，可能已创建任务并扣费，不要重发。"
+    result["message"] = message + hint
+    return result
+
+
+def submit_async(payload, api_key, timeout):
+    request = build_request("/openapi/agent/chat_submit", payload, api_key)
+    try:
+        result = open_json(request, timeout=timeout, propagate_disconnect=True)
+    except urllib.error.HTTPError:
+        raise
+    except CHAT_DISCONNECT:
+        return unknown_chat(payload.get("conversation_id"))
+    if not isinstance(result, dict):
+        return unknown_chat(payload.get("conversation_id"))
+    if not result.get("status"):
+        return unknown_chat(result.get("conversation_id") or payload.get("conversation_id"))
+    return result
 
 
 def get_chat_result(
@@ -619,7 +645,8 @@ def chat_response(result, conversation_id, video_plan=False):
         if (result.get("status") == "ok" and action and not result.get("job_id")
                 and result.get("generation_status") in (None, "pending") and action.get("status") in (None, "pending")):
             result.update(status="input_required", message="请展示当前版本及报价，用户明确同意后才可批准。")
-    result.setdefault("conversation_id", conversation_id)
+    if conversation_id:
+        result.setdefault("conversation_id", conversation_id)
     if result.get("code") == "invalid_api_key":
         result["message"] = (result.get("message") or "") + " 请重新登录。"
     return result
@@ -661,6 +688,7 @@ def needs_stream(payload):
 def stream_chat(payload, api_key, timeout):
     request = build_request("/openapi/agent/chat_stream", {**payload, "stream": True}, api_key)
     cid = payload.get("conversation_id")
+    received_meta = False
     result = {"status": "completed"}
     text = []
     event = ""
@@ -684,6 +712,7 @@ def stream_chat(payload, api_key, timeout):
                             result[key] = items
                 if event == "meta":
                     cid = data["conversation_id"]
+                    received_meta = True
                     result.update(data)
                     print(f"已提交，会话 {cid}", file=sys.stderr, flush=True)
                 elif event == "message":
@@ -704,9 +733,9 @@ def stream_chat(payload, api_key, timeout):
                         result["web_url"] = build_marketing_conversation_url(cid)
                     return result
     except urllib.error.HTTPError as exc:
+        if exc.code in (502, 503, 504):
+            return unknown_chat(cid)
         raise SystemExit(f"请求失败 HTTP {exc.code}") from exc
     except CHAT_DISCONNECT:
         pass
-    if cid:
-        return pending_chat(cid)
-    raise SystemExit("未收到会话 ID，提交状态未知，请在网页核实，禁止重发。")
+    return unknown_chat(cid, received_meta)

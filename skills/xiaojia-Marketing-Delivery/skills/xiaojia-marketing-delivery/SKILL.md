@@ -15,6 +15,7 @@ description: 当用户要做 PPT、演示文稿、网页、科普视频、讲解
 - files 逐项交付 name 和 url，自有 COS 链接 5 分钟过期，请及时下载，过期后重新查询最新轮次。不要把签名链接写入日志。积分不足时保留已交付内容，说明 credits_current、credits_required。仅 can_top_up=true 时展示 jump_info.action_list 引导，不代用户付款。成员月度额度不足联系团队管理员。
 - status=input_required 且 input_required.type=video_confirmation 时直接使用公开确认卡，保留最新 revision 和改价令牌，不重复取卡。
 - 正文提到附件却没有文件时给 web_url，不得声称已交付。agent_pending_action 即使标为 completed 也不是成品，转查视频公开确认单，非视频确认去网页处理。超时只凭会话 ID 续查，禁止重发。
+- 对话或视频规划提交超时、断线（`submission_status=unknown`）时明确告知用户结果未知，可能已扣费，不要重发。已有 conversation_id 时提供该 ID，用 xiaojia_chat_result 核对本轮内容，不能以旧回复判定成功。未收到 ID 时说明无法直接查询，请用户到小加网页版历史会话按提交时间和内容核实。
 - 用 xiaojia_chat_result 续查。参考图通过客户端直传后传 reference_image_upload_ids，付款方用 billing_mode 和 team_id 指定。
 
 1. 需要商家资料时，先用 `xiaojia_projects` 查询项目，再把对应 ID 传给 `xiaojia_chat.project_ids`。
@@ -39,6 +40,8 @@ description: 当用户要做 PPT、演示文稿、网页、科普视频、讲解
 PPT/演示文稿和 HTML 网页走营销对话。按 result.components 列出 PPT 页数、标题及 web_url。仅用户要文件且 export_available 为真时用 xiaojia_export_ppt，多份时指定 job_id，交付 pptx_url。HTML 给 web_url 或将组件 html 保存为文件。无限画布仅给 web_url。
 
 ## 视频流程
+
+用户在文字中点名视频模型（如 Seedance 2.5）时，无论时长，宿主必须用 xiaojia_models 查到对应的 `models.video[].id`，通过 `xiaojia_video(operation="plan", engine="model", video_model=ID)` 显式传入，不能只写进需求文本。找不到或有歧义先询问，禁止替换为默认模型。保存指定 ID，每次收到确认卡（含续查、改版、改价）都核对当前动作的 `params.model`。缺失或不一致不得批准，提示用户核对指定与实际模型并提供 web_url。
 
 实拍感、人物表演、图生视频和参考复刻用视频模型，默认最长 15 秒。超过 15 秒且要模型或用户不要代码视频时推荐 Seedance 2.5（4～30 秒），先用 xiaojia_models 查询 GET /openapi/models 确认可用，再将 models.video 中的 id 传给 video_model。科普、讲解、数据图表、流程和教程默认用代码视频，最长 10 分钟。规划用 engine=auto|code|model，默认 auto 由服务端选择，指定视频模型时默认 model，不能搭配 auto 或 code。按返回卡 params.creation_mode=code 识别代码视频，不能凭请求推断。
 

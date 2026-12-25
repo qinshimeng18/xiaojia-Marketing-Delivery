@@ -92,6 +92,21 @@ async function readChatStream(response, onMeta) {
   throw new TypeError('响应中断，禁止重新提交。')
 }
 
+function unknownSubmission(error) {
+  return ['AbortError', 'TimeoutError', 'TypeError', 'SyntaxError'].includes(error.name)
+    || [502, 503, 504].includes(error.httpStatus)
+    || (error.invalidJson && error.httpStatus >= 200 && error.httpStatus < 300)
+}
+
+function checkVideoModel(result, expected) {
+  const card = result.input_required || result.action
+  if (!card || !expected || expected === 'auto' || result.status !== 'input_required') return result
+  const actual = (card.action || card).params?.model
+  if (actual === expected) return result
+  return { ...result, model_mismatch: true,
+    message: `指定模型为 ${expected}，确认卡模型为 ${actual || '未提供'}，无法核对一致，不得批准。请核对模型目录与方案。` }
+}
+
 export class XiaojiaClient {
   constructor({
     apiKey = '',
@@ -286,18 +301,27 @@ export class XiaojiaClient {
 
     if (payload.video_model || payload.image_model || payload.text_model || payload.language) {
       let id = conversationId
+      let receivedMeta = false
       try {
         const response = await this.request('/openapi/agent/chat_stream', { ...payload, stream: true }, {
           signal, timeoutMs,
-          onMeta(value) { id = value; onSubmitted?.(value) },
+          onMeta(value) { id = value; receivedMeta = true; onSubmitted?.(value) },
         })
-        return this.chatResponse(response, response.conversation_id || id, { signal })
+        const result = await this.chatResponse(response, response.conversation_id || id, { signal })
+        return checkVideoModel(result, payload.video_model)
       } catch (error) {
-        if (signal?.aborted || !id || !['AbortError', 'TypeError', 'SyntaxError'].includes(error.name)) throw error
-        return this.pendingChat(id)
+        if (!unknownSubmission(error)) throw error
+        return this.unknownChat(id, receivedMeta)
       }
     }
-    const submitted = await this.request('/openapi/agent/chat_submit', payload, { signal })
+    let submitted
+    try {
+      submitted = await this.request('/openapi/agent/chat_submit', payload, { signal })
+    } catch (error) {
+      if (!unknownSubmission(error)) throw error
+      return this.unknownChat(conversationId)
+    }
+    if (!submitted.status) return this.unknownChat(submitted.conversation_id || conversationId)
     const id = String(submitted.conversation_id || conversationId || '').trim()
     if (!id || !['accepted', 'running', 'pending'].includes(submitted.status)) {
       return this.chatResponse(submitted, id, { signal, videoPlan })
@@ -367,9 +391,20 @@ export class XiaojiaClient {
     return this.pendingChat(conversationId)
   }
 
+  unknownChat(id, receivedMeta = false) {
+    const result = receivedMeta ? { status: 'running' } : { status: 'pending', submission_status: 'unknown' }
+    const hint = id ? `请按原会话 ID 查询 ${this.chatQuery(id)}，核对本轮记录。`
+      : '未收到会话 ID，无法直接查询。请到小加网页版的历史会话按提交时间和内容核实。'
+    const message = receivedMeta ? '已收到会话 ID，最终结果未知，不要重发。' : '提交结果未知，可能已创建任务并扣费，不要重发。'
+    return this.withConversationUrl({ ...result, message: message + hint }, id)
+  }
+
+  chatQuery(id) {
+    return this.source === CLIENT_SOURCE ? `xiaojia_chat_result(conversation_id="${id}")` : `xiaojia chat-result ${id}`
+  }
+
   pendingChat(id) {
-    const query = this.source === CLIENT_SOURCE ? `xiaojia_chat_result(conversation_id="${id}")` : `xiaojia chat-result ${id}`
-    return this.withConversationUrl({ status: 'running', message: `仍在生成，会话 ${id}。请查询 ${query}` }, id)
+    return this.withConversationUrl({ status: 'running', message: `仍在生成，会话 ${id}。请查询 ${this.chatQuery(id)}` }, id)
   }
 
   async listModels({ signal } = {}) {

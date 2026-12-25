@@ -46,7 +46,7 @@ class PlanTests(unittest.TestCase):
         for args in [['plan', '--message', '教程', '--engine', 'code'], ['plan', '--message', '教程'],
                      ['result', '--conversation-id', 'c', '--action-id', 'a']]:
             with patch('sys.argv', ['video.py', *args]), patch('video.get_api_key', return_value='test'), \
-                    patch('video.open_json', return_value={}) as call, contextlib.redirect_stdout(io.StringIO()):
+                    patch('video.open_json' if args[0] == 'result' else '_common.open_json', return_value={}) as call, contextlib.redirect_stdout(io.StringIO()):
                 video.main()
                 body = json.loads(call.call_args.args[0].data)
                 if args[0] == 'result':

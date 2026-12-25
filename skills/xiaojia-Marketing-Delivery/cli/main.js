@@ -272,7 +272,8 @@ function resultDetail(result, json) {
   const query = `xiaojia video result ${JSON.stringify(conversationId)}` + (actionId ? ` --action ${JSON.stringify(actionId)}` : '')
   const display = (...lines) => [...lines, url].filter(Boolean).join('\n')
   if (video.submission_status === 'unknown' || video.status === 'unknown') {
-    return display('提交结果未知，禁止重发。至少 60 秒后查询', query)
+    if (!actionId && video.message) return display(video.message)
+    return display('提交结果未知，不要重发。至少 60 秒后查询', conversationId && query)
   }
   if (state === 'failed') {
     const refunded = video.billing?.refunded_credits
@@ -310,8 +311,10 @@ function resultDetail(result, json) {
         && range.min <= range.max && typeof action.billing_notice === 'string' && action.billing_notice.trim()
       : validModelQuote(quote)
     if (!quoted) return url || '请到小加网页查看方案，暂不可批准。'
+    if (result.model_mismatch) return display(result.message)
     const payer = result.billing_mode === 'team' ? '付款方为团队' : result.billing_mode === 'personal' ? '付款方为个人' : '请核对付款方，团队空间默认扣团队积分。'
     const lines = [code ? '代码视频' : '视频模型', payer, action.summary || '视频方案']
+    if (action.params?.model) lines.push(`确认卡模型：${action.params.model}`)
     if (action.msg) lines.push(action.msg)
     if (code) {
       if (action.params.brief) lines.push(action.params.brief)

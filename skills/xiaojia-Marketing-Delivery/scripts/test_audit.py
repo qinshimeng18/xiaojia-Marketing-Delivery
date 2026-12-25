@@ -22,11 +22,11 @@ class Audit(unittest.TestCase):
     def test_video(self):
         output = io.StringIO()
         with patch('sys.argv', ['video', 'plan', '--message', '宣传']), patch('video.get_api_key', return_value='test'), \
-                patch('video.open_json', return_value={'status':'accepted','conversation_id':'c'}) as send, \
+                patch('_common.open_json', side_effect=[{'status':'accepted','conversation_id':'c'}, {'status':'ok','action':{'revision':2}}]) as send, \
                 patch('_common.get_chat_result', return_value={'status':'completed','content_type':'agent_pending_action'}), \
-                patch('_common.get_api_key', return_value='test'), patch('_common.open_json', return_value={'status':'ok','action':{'revision':2}}), contextlib.redirect_stdout(output):
+                patch('_common.get_api_key', return_value='test'), contextlib.redirect_stdout(output):
             video.main()
-            self.assertTrue(send.call_args.args[0].full_url.endswith('/chat_submit'))
+            self.assertTrue(send.call_args_list[0].args[0].full_url.endswith('/chat_submit'))
             self.assertEqual(json.loads(output.getvalue())['status'], 'input_required')
 
     def test_pending(self):
@@ -118,6 +118,7 @@ class Audit(unittest.TestCase):
         with patch('_common.get_api_key',return_value='test'), patch('urllib.request.urlopen',return_value=io.BytesIO(frames)) as send:
             result = _common.submit_chat('test',options={'language':'en'})
             self.assertTrue(send.call_args.args[0].full_url.endswith('/chat_stream'))
+            self.assertRegex(result['message'], '结果未知.*不要重发.*chat_result.py')
             self.assertEqual(result['conversation_id'],'c')
             self.assertEqual(result['status'],'running')
 
@@ -185,3 +186,29 @@ class Audit(unittest.TestCase):
             self.assertIsNone(actual['result'])
             self.assertEqual(actual['scheduled_tasks'][0]['task_id'],'ast_1')
             send.assert_not_called()
+
+    def test_submission_timeout(self):
+        for module, args in [(chat, ['chat']), (video, ['video', 'plan'])]:
+            for cid in ['', 'c1']:
+                with self.subTest(args=args, cid=cid), patch('sys.argv', args + ['--message', '需求', '--conversation-id', cid]), \
+                        patch.dict(os.environ, {'JUSTAI_OPENAPI_API_KEY': 'test'}), \
+                        patch('urllib.request.urlopen', side_effect=TimeoutError()) as request, contextlib.redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(module.main(), 2)
+                    request.assert_called_once()
+                    result = json.loads(output.getvalue())
+                    self.assertEqual(result['submission_status'], 'unknown')
+                    self.assertIn('结果未知', result['message'])
+                    self.assertIn('不要重发', result['message'])
+                    self.assertIn('chat_result.py --conversation-id c1' if cid else '历史会话', result['message'])
+                    self.assertEqual(result.get('conversation_id') or '', cid)
+
+    def test_named_model(self):
+        for name in ['SKILL.md', 'skills/xiaojia-marketing-delivery/SKILL.md', 'index.js']:
+            text = (Path(__file__).resolve().parents[1] / name).read_text()
+            for phrase in ['点名视频模型', 'params.model', '不得批准', '历史会话']:
+                self.assertIn(phrase, text)
+        card = {'status':'input_required', 'input_required':{'action':{'params':{'model':'mini'}}}}
+        with patch('sys.argv',['video','plan','--message','宣传','--video-model','seed']), \
+                patch('video.get_api_key',return_value='test'),patch('video.stream_chat',return_value=card),contextlib.redirect_stdout(io.StringIO()) as output:
+            video.main()
+            self.assertIn('不得批准', json.loads(output.getvalue())['message'])

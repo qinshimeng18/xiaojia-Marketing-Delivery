@@ -329,3 +329,37 @@ test('CLI 定时任务分页与确认删除', async t => {
     ['/openapi/scheduled_tasks/delete',{task_id:'ast_1'}],
   ])
 })
+
+test('CLI 提交断线不误导用户查询不存在的视频任务', async t => {
+  const home = await fixture(t)
+  let calls = 0
+  const server = createServer(req => { calls++; req.socket.destroy() })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => server.close(resolve)))
+  const env = { HOME: home, XIAOJIA_BASE_URL: `http://127.0.0.1:${server.address().port}`, XIAOJIA_API_KEY: 'test' }
+  for (const args of [['chat','需求'],['video','plan','宣传','--conversation','c1']]) {
+    const result = await runCLI(args, env)
+    assert.equal(result.code, 2)
+    assert.match(result.stdout, /结果未知.*不要重发/s)
+    assert.match(result.stdout, args[0] === 'chat' ? /历史会话/ : /chat-result c1/)
+    assert.doesNotMatch(result.stdout, /undefined|video result/)
+  }
+  assert.equal(calls, 2)
+})
+
+test('指定模型与确认卡不一致时不展示批准命令', async () => {
+  const { XiaojiaClient } = await import('../client.js')
+  for (const model of ['mini', undefined, 'seed']) {
+    const client = new XiaojiaClient({ apiKey: 'test', fetchImpl: async () => Response.json({
+      status: 'input_required', conversation_id: 'c',
+      input_required: { action_id: 'a', revision: 2, params: { model }, display_estimated_credits: 10 },
+    }) })
+    const result = await client.chat({ videoPlan: true, videoModel: 'seed', message: '视频' })
+    const text = humanResult(result, '')
+    if (model === 'seed') assert.match(text, /seed.*video approve/s)
+    else {
+      assert.match(text, /不得批准/)
+      assert.doesNotMatch(text, /video approve/)
+    }
+  }
+})

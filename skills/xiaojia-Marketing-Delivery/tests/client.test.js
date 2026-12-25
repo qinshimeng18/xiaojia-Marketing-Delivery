@@ -261,6 +261,7 @@ test('指定模型或语言走流式接口，断流保留 meta 且不重发', as
     assert.match(calls[0].url, /chat_stream$/)
     assert.equal(JSON.parse(calls[0].options.body).stream, true)
     assert.deepEqual(ids, ['c'])
+    assert.match(result.message, /结果未知.*不要重发.*xiaojia_chat_result/)
     assert.equal(result.conversation_id, 'c')
     assert.equal(result.status, 'running')
   }
@@ -327,4 +328,22 @@ test('流式结果后积分错误仍保留文件和已建任务，轮询直接�
   assert.equal(result.files[0].name,'报告')
   assert.equal(result.scheduled_tasks[0].task_id,'ast_1')
   assert.deepEqual((await client.pollChat('c')).input_required,card)
+})
+
+test('提交超时只发送一次，按已有会话 ID 提供续查途径', async () => {
+  for (const videoPlan of [false, true]) {
+    for (const conversationId of ['', 'c1']) {
+      const calls = []
+      const client = new XiaojiaClient({ apiKey: 'test', fetchImpl: queuedFetch([
+        () => { throw Object.assign(new Error('timeout'), { name: 'AbortError' }) },
+      ], calls) })
+      const result = await client.chat({ message: '需求', videoPlan, conversationId })
+      assert.equal(calls.length, 1)
+      assert.equal(result.submission_status, 'unknown')
+      assert.equal(result.status, 'pending')
+      assert.match(result.message, /结果未知.*不要重发/)
+      assert.match(result.message, conversationId ? /xiaojia_chat_result.*c1/ : /网页.*历史会话/)
+      assert.equal(result.conversation_id, conversationId || undefined)
+    }
+  }
 })

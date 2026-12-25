@@ -292,3 +292,16 @@ test('插件删除必须明确确认，不向服务端发送确认标志', async
   assert.equal((await tool.execute({ ...args, confirmed: true }, {})).task.status, 'cancelled')
   assert.deepEqual(calls[0].body, { task_id: 'ast_1' })
 })
+
+test('插件明确要求核对点名模型，提交网关超时只给查询提示', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('timeout', { status: 504 }))
+  const { ctx, tools } = fakeContext()
+  apply(ctx, { apiKey: 'test-key', baseUrl: 'https://example.test' })
+  const video = tools.find(tool => tool.name === 'xiaojia_video')
+  assert.match(video.description, /点名视频模型.*video_model.*params.model.*不得批准/)
+  const result = await video.execute({ operation: 'plan', message: '宣传', conversation_id: 'c1' }, {})
+  assert.match(result.message, /结果未知.*不要重发.*xiaojia_chat_result.*c1/)
+  const chat = tools.find(tool => tool.name === 'xiaojia_chat')
+  assert.match((await chat.execute({ message: '宣传' }, {})).message, /结果未知.*不要重发.*历史会话/)
+  assert.equal(fetch.mock.callCount(), 2)
+})

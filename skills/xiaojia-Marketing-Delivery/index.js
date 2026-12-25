@@ -119,7 +119,7 @@ function chatFields(args) {
 function registerTools(ctx, client) {
   ctx.tools.register(defineTool({
     name: 'xiaojia_chat',
-    description: '制作 PPT、网页和营销内容。定时任务创建前须确认频率和费用，视频用 xiaojia_video。',
+    description: '制作 PPT、网页和营销内容。定时任务创建前须确认频率和费用，点名视频模型时必须改用 xiaojia_video 并传 video_model。提交结果未知时不要重发，有 ID 用 xiaojia_chat_result 核对本轮，无 ID 到网页版历史会话核实。',
     parameters: {
       ...chatOptions,
       message: { type: 'string', description: 'Marketing request or revision instruction.' },
@@ -150,7 +150,7 @@ function registerTools(ctx, client) {
 
   ctx.tools.register(defineTool({
     name: 'xiaojia_chat_result',
-    description: '按会话 ID 查询已有任务，超时只续查。',
+    description: '按会话 ID 查询已有任务，超时只续查。确认卡的 params.model 与用户点名视频模型的 ID 不一致或缺失时不得批准。',
     parameters: { conversation_id: { type: 'string', required: true } },
     output: jsonOutput,
     execute(args, exec) {
@@ -345,7 +345,7 @@ function registerTools(ctx, client) {
 
   ctx.tools.register(defineTool({
     name: 'xiaojia_video',
-    description: '规划、查询或拒绝视频，代码视频批准即预占，排队期间同样占用。展示当前 action_id、revision 和报价后，用户明确同意才可批准一次，改价或换版重新确认。报价缺失只给 web_url，超时、断线或 unknown 只查询，禁止重发。',
+    description: '用户点名视频模型时必须查 xiaojia_models，传 engine=model 和 video_model 对应 ID，不能仅写进文本。逐版核对确认卡 params.model，缺失或与指定 ID 不一致不得批准。规划提交结果未知时不要重发，有 ID 用 xiaojia_chat_result 核对本轮，无 ID 到网页版历史会话核实。规划、查询或拒绝视频，代码视频批准即预占，排队期间同样占用。展示当前 action_id、revision 和报价后，用户明确同意才可批准一次，改价或换版重新确认。报价缺失只给 web_url，超时、断线或 unknown 只查询，禁止重发。',
     parameters: {
       operation: { type: 'string', required: true, enum: ['plan', 'result', 'approve', 'reject'] },
       message: { type: 'string' }, conversation_id: { type: 'string' },

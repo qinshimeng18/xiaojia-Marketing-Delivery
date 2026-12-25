@@ -6,7 +6,7 @@ import sys
 from http.client import IncompleteRead
 from urllib.error import HTTPError, URLError
 
-from _common import build_marketing_conversation_url, build_request, get_api_key, get_default_timeout, open_json, add_chat_options, chat_options, poll_chat_result, chat_response, needs_stream, stream_chat
+from _common import build_marketing_conversation_url, build_request, get_api_key, get_default_timeout, open_json, add_chat_options, chat_options, poll_chat_result, chat_response, needs_stream, stream_chat, submit_async
 
 
 def main():
@@ -54,15 +54,23 @@ def main():
         if needs_stream(payload):
             result = stream_chat(payload, key, args.timeout)
         else:
-            result = open_json(build_request("/openapi/agent/chat_submit", payload, key), timeout=args.timeout)
+            result = submit_async(payload, key, args.timeout)
         cid = result.get("conversation_id") or args.conversation_id
-        if not needs_stream(payload) and cid and result.get("status") in {"accepted", "running", "pending"}:
+        if (not needs_stream(payload) and cid and result.get("submission_status") != "unknown"
+                and result.get("status") in {"accepted", "running", "pending"}):
             print(f"已提交，会话 {cid}", file=sys.stderr, flush=True)
             scope = {k: result[k] for k in ("billing_mode", "team_id") if k in result}
             result = poll_chat_result(cid, timeout=args.timeout, video_plan=True)
             result.update(scope)
         else:
             result = chat_response(result, cid, video_plan=True)
+        card = result.get("input_required") or result.get("action")
+        if card and result.get("status") == "input_required" and args.video_model not in ("", "auto"):
+            actual = ((card.get("action") or card).get("params") or {}).get("model")
+            if actual != args.video_model:
+                result.update(model_mismatch=True, message=(
+                    f"指定模型为 {args.video_model}，确认卡模型为 {actual or '未提供'}，"
+                    "无法核对一致，不得批准。请核对模型目录与方案。"))
     else:
         if not args.conversation_id:
             parser.error("需要 --conversation-id")
