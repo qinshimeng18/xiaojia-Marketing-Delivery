@@ -15,8 +15,10 @@ def main():
     if not args.conversation_id.strip():
         parser.error("需要有效会话 ID")
     payload = {"conversation_id": args.conversation_id.strip()}
-    if args.job_id:
-        payload["job_id"] = args.job_id
+    if args.job_id is not None:
+        if not args.job_id.strip():
+            parser.error("任务 ID 不能为空")
+        payload["job_id"] = args.job_id.strip()
     request = build_request("/openapi/ppt/export", payload, get_api_key(timeout=args.timeout))
     result = open_json(request, timeout=args.timeout)
     print(json.dumps(result, ensure_ascii=False, indent=2))

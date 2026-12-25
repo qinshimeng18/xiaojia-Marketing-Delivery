@@ -138,9 +138,21 @@ test('video approval network timeout is unknown pending, not failed or retried',
   assert.equal(result.status, 'pending')
   assert.equal(result.submission_status, 'unknown')
   assert.equal(result.conversation_id, 'c1')
+  assert.match(result.web_url, /conversation_id=c1$/)
   assert.equal(calls, 1)
   client.fetchImpl = async () => jsonResponse({ status: 'error', message: 'forbidden' }, 403)
   await assert.rejects(client.approveVideo({ conversationId: 'c1', actionId: 'a1', revision: 1 }), /forbidden/)
+})
+
+test('网关异常和截断的批准响应只返回未知结果及网页', async () => {
+  for (const response of [new Response('{'), new Response(''), jsonResponse({}, 502), new Response('断线', { status: 503 }), jsonResponse({}, 504)]) {
+    const calls = []
+    const client = new XiaojiaClient({ apiKey: 'test', fetchImpl: queuedFetch([response], calls) })
+    const result = await client.approveVideo({ conversationId: 'c', actionId: 'a', revision: 2 })
+    assert.equal(result.submission_status, 'unknown')
+    assert.match(result.web_url, /conversation_id=c$/)
+    assert.equal(calls.length, 1)
+  }
 })
 
 test('引擎选择只影响规划，实际方式由返回卡决定', async () => {
@@ -166,4 +178,13 @@ test('单次按动作查询，导出只提交归属 ID', async () => {
   await client.videoResult({ conversationId: 'c', actionId: 'a' })
   await client.exportPpt({ conversationId: 'c', slides: [{}] })
   assert.deepEqual(calls.map(call => JSON.parse(call.options.body)), [{ conversation_id: 'c', action_id: 'a' }, { conversation_id: 'c' }])
+})
+
+test('空白模型不影响默认路由，显式 auto 与指定模型互斥', async () => {
+  const calls = []
+  const client = new XiaojiaClient({ apiKey: 'test', fetchImpl: queuedFetch([jsonResponse({ status: 'ok' })], calls) })
+  await assert.rejects(client.chat({ videoPlan: true, engine: 'auto', videoModel: 'm1', message: '教程' }), /model/)
+  await client.chat({ videoPlan: true, videoModel: '  ', message: '教程' })
+  assert.equal(calls.length, 1)
+  assert.equal(JSON.parse(calls[0].options.body).allow_code_video, true)
 })

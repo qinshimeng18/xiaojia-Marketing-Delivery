@@ -20,7 +20,7 @@ export const Config = Schema.object({
 })
 
 const SKILL_NAME = 'xiaojia-marketing-delivery'
-const SKILL_DESCRIPTION = '调用小加完整营销能力，完成PPT、演示文稿、网页、科普视频、讲解视频、数据视频、营销策划、内容生成、项目资料库引用、Skill 管理、文生图、图生图和结果迭代。'
+const SKILL_DESCRIPTION = '调用小加完整营销能力，完成PPT、演示文稿、PowerPoint、slides、deck、presentation、网页、科普视频、讲解视频、数据视频、营销策划、内容生成、项目资料库引用、Skill 管理、文生图、图生图和结果迭代。'
 const SKILL_FILE_URL = new URL('./skills/xiaojia-marketing-delivery/SKILL.md', import.meta.url)
 const SKILL_RESOURCE_BASE = {
   kind: 'directory',
@@ -279,6 +279,16 @@ function registerTools(ctx, client) {
   }))
 
   ctx.tools.register(defineTool({
+    name: 'xiaojia_models',
+    description: '查询当前账号可用模型，视频规划前核对 models.video 中的名称和 ID。',
+    parameters: {},
+    output: jsonOutput,
+    execute(args, exec) {
+      return client.listModels({ signal: exec.signal })
+    },
+  }))
+
+  ctx.tools.register(defineTool({
     name: 'xiaojia_export_ppt',
     description: '仅用户要求 PPTX 文件且 export_available 为真时调用。多份时指定 job_id，交付 pptx_url。',
     parameters: {
@@ -293,7 +303,7 @@ function registerTools(ctx, client) {
 
   ctx.tools.register(defineTool({
     name: 'xiaojia_video',
-    description: '实拍感、人物表演、图生视频和参考复刻用视频模型，默认最长 15 秒。超过 15 秒且要模型或用户不要代码视频时推荐 Seedance 2.5（4～30 秒），先查 GET /openapi/models 确认可用，再将 models.video 中的 id 传给 --video-model（插件 video_model）。科普、讲解、数据图表、流程和教程默认用代码视频，最长 10 分钟。规划用 --engine auto|code|model（插件 engine），默认 auto 由服务端选择，指定视频模型时默认 model。按返回卡 params.creation_mode=code 识别代码视频，不能凭请求推断。展示制作方式、内容要点、时长、画幅、当前 revision 和报价（模型用 display_estimated_credits，改价卡用 quote_credits，代码视频展示 estimated_credit_range、reserve_credits 预占、max_credits 上限及 billing_notice 余额提示）。报价缺失只给 web_url。初始请求不算同意，用户看到报价并明确同意后才可批准一次，仅限该 action_id + revision。版本或价格变化须重新展示并确认。unknown、超时或断线只查询，禁止重发。代码视频批准后立即给 web_url，由宿主至少间隔 60 秒按会话和 action_id 单次查询，不阻塞对话。failed 转述 error.message 和 billing.refunded_credits，不自动重做。paused 展示 waiting_for_input 并引导到 web_url。 批准需 confirmed=true。',
+    description: '实拍感、人物表演、图生视频和参考复刻用视频模型，默认最长 15 秒。超过 15 秒且要模型或用户不要代码视频时推荐 Seedance 2.5（4～30 秒），先用 scripts/list_models.py、xiaojia models 或插件 xiaojia_models 查询 GET /openapi/models 确认可用，再将 models.video 中的 id 传给 --video-model（插件 video_model）。科普、讲解、数据图表、流程和教程默认用代码视频，最长 10 分钟。规划用 --engine auto|code|model（插件 engine），默认 auto 由服务端选择，指定视频模型时默认 model，不能搭配 auto 或 code。按返回卡 params.creation_mode=code 识别代码视频，不能凭请求推断。展示制作方式、内容要点、时长、画幅、当前 revision 和报价（模型用 display_estimated_credits，改价卡用 quote_credits，代码视频展示 estimated_credit_range、reserve_credits 预占、max_credits 上限及 billing_notice 计费说明）。代码视频批准即预占 reserve_credits（默认 100）积分，排队期间同样占用，排队超时、失败或取消后释放退回。展示 balance_notice 余额提示，缺少文案且 credit_balance_low 为真时提醒余额偏低。报价缺失只给 web_url。初始请求不算同意，用户看到报价并明确同意后才可批准一次，仅限该 action_id + revision。版本或价格变化须重新展示并确认。unknown、超时或断线只查询，禁止重发。代码视频批准后立即给 web_url，由宿主至少间隔 60 秒按会话和 action_id 单次查询，不阻塞对话。failed 转述 error.message 和 billing.refunded_credits，不自动重做。paused 展示 waiting_for_input 并引导到 web_url。 批准需 confirmed=true。',
     parameters: {
       operation: { type: 'string', required: true, enum: ['plan', 'result', 'approve', 'reject'] },
       message: { type: 'string' }, conversation_id: { type: 'string' },

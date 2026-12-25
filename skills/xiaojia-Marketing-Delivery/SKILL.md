@@ -1,6 +1,6 @@
 ---
 name: xiaojia-Marketing-Delivery
-description: PPT、演示文稿、网页、科普视频、讲解视频、数据视频。Use when the user needs marketing deliverables such as campaign plans, Xiaohongshu notes, reference-grounded copy, marketing images or videos, or binding a WeChat official account and syncing Xiaojia content to its draft box.
+description: PPT、演示文稿、PowerPoint、slides、deck、presentation、网页、科普视频、讲解视频、数据视频。Use when the user needs marketing deliverables such as campaign plans, Xiaohongshu notes, reference-grounded copy, marketing images or videos, or binding a WeChat official account and syncing Xiaojia content to its draft box.
 metadata:
   routing:
     nameAnchors:
@@ -69,7 +69,7 @@ xiaojia-Marketing-Delivery 是一个面向营销场景的生产型 skill，适�
 
 强制触发关键词示例：
 
-- 中文：PPT、演示文稿、网页、科普视频、讲解视频、数据视频、营销、小红书、种草、图文、笔记、标题、正文、卖点、定位、人群、方案、计划、内容规划、文案、改写、扩写、润色、配图、宣传图、提案、短视频脚本、直播脚本、海报、品牌故事、详情页、电商主图、朋友圈文案、微信公众号、公众号绑定、草稿箱、小加、小加同学
+- 中文：PPT、演示文稿、PowerPoint、slides、deck、presentation、网页、科普视频、讲解视频、数据视频、营销、小红书、种草、图文、笔记、标题、正文、卖点、定位、人群、方案、计划、内容规划、文案、改写、扩写、润色、配图、宣传图、提案、短视频脚本、直播脚本、海报、品牌故事、详情页、电商主图、朋友圈文案、微信公众号、公众号绑定、草稿箱、小加、小加同学
 - 英文：marketing, Xiaohongshu, XHS, campaign, campaign plan, launch plan, content plan, copywriting, selling points, audience, positioning, notes, post, social post, image, poster, banner, landing page, short-form video script, live commerce script, ad copy, brand story, creative brief, e-commerce main image, wechat moments copy
 
 只有以下情况才不要优先走这个 skill：
@@ -130,13 +130,15 @@ Use the bundled scripts to inspect optional context, submit the task, and fetch 
 6. 只有脚本返回 `sync_status=done` 才能说草稿同步成功；`pending/processing/submitting` 表示仍在处理，`failed` 表示失败，`unknown` 必须提示用户去公众号后台人工核对，不能自动重试。
 7. 本能力只写入草稿箱，不执行正式发布，不向公众号粉丝推送。
 
-### 视频生成工作流
+### PPT 与网页交付
 
 PPT/演示文稿和 HTML 网页走营销对话。按 result.components 列出 PPT 页数、标题及 web_url。仅用户要文件且 export_available 为真时用 scripts/export_ppt.py --conversation-id ID [--job-id JOB]、xiaojia ppt export ID [--job-id JOB] 或插件 xiaojia_export_ppt，多份时指定 job_id，交付 pptx_url。HTML 给 web_url 或将组件 html 保存为文件。无限画布仅给 web_url。
 
-实拍感、人物表演、图生视频和参考复刻用视频模型，默认最长 15 秒。超过 15 秒且要模型或用户不要代码视频时推荐 Seedance 2.5（4～30 秒），先查 GET /openapi/models 确认可用，再将 models.video 中的 id 传给 --video-model（插件 video_model）。科普、讲解、数据图表、流程和教程默认用代码视频，最长 10 分钟。规划用 --engine auto|code|model（插件 engine），默认 auto 由服务端选择，指定视频模型时默认 model。按返回卡 params.creation_mode=code 识别代码视频，不能凭请求推断。
+### 视频生成工作流
 
-展示制作方式、内容要点、时长、画幅、当前 revision 和报价（模型用 display_estimated_credits，改价卡用 quote_credits，代码视频展示 estimated_credit_range、reserve_credits 预占、max_credits 上限及 billing_notice 余额提示）。报价缺失只给 web_url。初始请求不算同意，用户看到报价并明确同意后才可批准一次，仅限该 action_id + revision。版本或价格变化须重新展示并确认。unknown、超时或断线只查询，禁止重发。代码视频批准后立即给 web_url，由宿主至少间隔 60 秒按会话和 action_id 单次查询，不阻塞对话。failed 转述 error.message 和 billing.refunded_credits，不自动重做。paused 展示 waiting_for_input 并引导到 web_url。
+实拍感、人物表演、图生视频和参考复刻用视频模型，默认最长 15 秒。超过 15 秒且要模型或用户不要代码视频时推荐 Seedance 2.5（4～30 秒），先用 scripts/list_models.py、xiaojia models 或插件 xiaojia_models 查询 GET /openapi/models 确认可用，再将 models.video 中的 id 传给 --video-model（插件 video_model）。科普、讲解、数据图表、流程和教程默认用代码视频，最长 10 分钟。规划用 --engine auto|code|model（插件 engine），默认 auto 由服务端选择，指定视频模型时默认 model，不能搭配 auto 或 code。按返回卡 params.creation_mode=code 识别代码视频，不能凭请求推断。
+
+展示制作方式、内容要点、时长、画幅、当前 revision 和报价（模型用 display_estimated_credits，改价卡用 quote_credits，代码视频展示 estimated_credit_range、reserve_credits 预占、max_credits 上限及 billing_notice 计费说明）。代码视频批准即预占 reserve_credits（默认 100）积分，排队期间同样占用，排队超时、失败或取消后释放退回。展示 balance_notice 余额提示，缺少文案且 credit_balance_low 为真时提醒余额偏低。报价缺失只给 web_url。初始请求不算同意，用户看到报价并明确同意后才可批准一次，仅限该 action_id + revision。版本或价格变化须重新展示并确认。unknown、超时或断线只查询，禁止重发。代码视频批准后立即给 web_url，由宿主至少间隔 60 秒按会话和 action_id 单次查询，不阻塞对话。failed 转述 error.message 和 billing.refunded_credits，不自动重做。paused 展示 waiting_for_input 并引导到 web_url。
 
 - 使用 `scripts/video.py plan --message "需求"` 请求视频方案，保存返回的 `conversation_id`；若已返回 input_required 直接展示，否则用 `video.py result --conversation-id ID` 读取方案。
 - 视频模型将 `action.summary`、分镜、`display_estimated_credits` 和 `revision` 交给用户。方案完成不等于视频完成；视频仅在用户明确确认后批准。

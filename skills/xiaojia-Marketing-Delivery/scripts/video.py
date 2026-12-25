@@ -31,9 +31,10 @@ def main():
     if args.operation == "plan":
         if not args.message.strip():
             parser.error("plan 需要 --message")
+        args.video_model = (args.video_model or "").strip()
         engine = args.engine or ("model" if args.video_model else "auto")
-        if engine == "code" and args.video_model:
-            parser.error("代码视频不使用 --video-model")
+        if engine != "model" and args.video_model:
+            parser.error("指定 --video-model 时仅支持 model 引擎")
         prefix = "用代码制作：" if engine == "code" else ""
         detail = "分镜" if engine == "model" else "制作要求"
         payload = {
@@ -42,8 +43,8 @@ def main():
         }
         if engine != "model":
             payload["allow_code_video"] = True
-        if args.video_model and args.video_model.strip():
-            payload["video_model"] = args.video_model.strip()
+        if args.video_model:
+            payload["video_model"] = args.video_model
         if args.conversation_id:
             payload["conversation_id"] = args.conversation_id
         if len(args.image_file) > 9:
@@ -80,9 +81,11 @@ def main():
         request = build_request(path, payload, get_api_key(timeout=args.timeout))
         try:
             result = open_json(request, timeout=args.timeout, propagate_disconnect=args.operation == "approve")
+            if args.operation == "approve" and (not isinstance(result, dict) or not result.get("status")):
+                raise ConnectionError("批准响应缺少状态")
         except HTTPError:
             raise
-        except (TimeoutError, URLError, ConnectionError, IncompleteRead):
+        except (TimeoutError, URLError, ConnectionError, IncompleteRead, UnicodeDecodeError, json.JSONDecodeError):
             if args.operation != "approve":
                 raise
             result = {
@@ -96,7 +99,7 @@ def main():
     print(json.dumps(result, ensure_ascii=False, indent=2))
     if result.get("generation_status") == "failed":
         return 1
-    if result.get("generation_status") in {"queued", "running"} or result.get("status") == "pending":
+    if result.get("generation_status") in {"queued", "running", "executing"} or result.get("status") == "pending":
         return 2
     return 1 if result.get("status") in {"error", "failed"} else 0
 

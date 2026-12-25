@@ -54,21 +54,51 @@ class PlanTests(unittest.TestCase):
                     self.assertTrue(body['allow_code_video'])
                     self.assertEqual(body['message'].startswith('用代码制作：'), 'code' in args)
 
-    def test_disconnect_without_retry(self):
-        output = io.StringIO()
-        with patch('sys.argv', ['video.py', 'approve', '--conversation-id', 'c', '--action-id', 'a',
-                                '--revision', '1', '--confirm']), patch('video.get_api_key', return_value='test'), \
-                patch('urllib.request.urlopen', side_effect=video.URLError('断线')) as send, contextlib.redirect_stdout(output):
+    def test_conflicting_model(self):
+        with patch('sys.argv', ['video.py', 'plan', '--engine', 'auto', '--video-model', 'm', '--message', '教程']), \
+                patch('video.get_api_key') as key, contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            video.main()
+        key.assert_not_called()
+
+    def test_executing(self):
+        with patch('sys.argv', ['video.py', 'result', '--conversation-id', 'c']), patch('video.get_api_key', return_value='test'), \
+                patch('video.open_json', return_value={'generation_status': 'executing'}), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(video.main(), 2)
-            send.assert_called_once()
-            self.assertEqual(json.loads(output.getvalue())['submission_status'], 'unknown')
 
     def test_export(self):
         import export_ppt
-        with patch('sys.argv', ['export_ppt.py', '--conversation-id', 'c', '--job-id', 'j']), \
+        with patch('sys.argv', ['export_ppt.py', '--conversation-id', 'c', '--job-id', ' j ']), \
                 patch('export_ppt.get_api_key', return_value='test'), contextlib.redirect_stdout(io.StringIO()), \
                 patch('export_ppt.open_json', return_value={'status': 'ok', 'pptx_url': 'https://example.org/a.pptx'}) as call:
             self.assertEqual(export_ppt.main(), 0)
             request = call.call_args.args[0]
             self.assertTrue(request.full_url.endswith('/openapi/ppt/export'))
             self.assertEqual(json.loads(request.data), {'conversation_id': 'c', 'job_id': 'j'})
+
+    def test_models(self):
+        import list_models
+        with patch('sys.argv', ['list_models.py']), patch('list_models.get_api_key', return_value='test'), \
+                patch('list_models.open_json', return_value={'models': {'video': []}}) as send, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(list_models.main(), 0)
+            request = send.call_args.args[0]
+            self.assertEqual(request.get_method(), 'GET')
+            self.assertTrue(request.full_url.endswith('/openapi/models'))
+            self.assertIsNone(request.data)
+
+    def test_approval_disconnect(self):
+        from http.client import IncompleteRead
+        from urllib.error import URLError
+        from unittest.mock import MagicMock
+        truncated = MagicMock()
+        truncated.__enter__.return_value.read.return_value = b'{"status":'
+        for error in [URLError('断线'), IncompleteRead(b''), None,
+                      *[HTTPError('https://example.org', code, '网关故障', {}, None) for code in (502, 503, 504)]]:
+            output = io.StringIO()
+            with self.subTest(error=error), patch('sys.argv', ['video.py', 'approve', '--conversation-id', 'c',
+                    '--action-id', 'a', '--revision', '1', '--confirm']), patch('video.get_api_key', return_value='test'), \
+                    patch('urllib.request.urlopen', side_effect=error, return_value=truncated) as send, contextlib.redirect_stdout(output):
+                self.assertEqual(video.main(), 2)
+                send.assert_called_once()
+                result = json.loads(output.getvalue())
+                self.assertEqual(result['submission_status'], 'unknown')
+                self.assertIn('conversation_id=c', result['web_url'])

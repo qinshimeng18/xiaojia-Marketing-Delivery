@@ -340,7 +340,7 @@ def build_marketing_conversation_url(conversation_id: str) -> str:
     return f"{get_marketing_payment_url()}?conversation_id={conversation_id}"
 
 
-def build_request(path: str, payload: dict, api_key: str) -> urllib.request.Request:
+def build_request(path: str, payload: dict, api_key: str, *, method="POST") -> urllib.request.Request:
     headers = {
         "Content-Type": "application/json",
     }
@@ -352,9 +352,9 @@ def build_request(path: str, payload: dict, api_key: str) -> urllib.request.Requ
 
     return urllib.request.Request(
         url=f"{get_base_url()}{path}",
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        data=None if method == "GET" else json.dumps(payload, ensure_ascii=False).encode("utf-8"),
         headers=headers,
-        method="POST",
+        method=method,
     )
 
 
@@ -363,6 +363,8 @@ def open_json(request: urllib.request.Request, timeout: int, *, propagate_discon
         with urllib.request.urlopen(request, timeout=timeout) as response:
             body = response.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
+        if propagate_disconnect and exc.code in (502, 503, 504):
+            raise ConnectionError("网关响应异常") from exc
         error_body = exc.read().decode("utf-8", errors="replace")
         print(error_body or str(exc), file=sys.stderr)
         raise SystemExit(1)
@@ -375,6 +377,8 @@ def open_json(request: urllib.request.Request, timeout: int, *, propagate_discon
     try:
         return json.loads(body)
     except json.JSONDecodeError:
+        if propagate_disconnect:
+            raise
         print(body, file=sys.stderr)
         raise SystemExit(1)
 

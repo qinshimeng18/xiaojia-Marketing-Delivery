@@ -77,7 +77,7 @@ export class XiaojiaClient {
     this.source = source
   }
 
-  async request(path, payload = {}, { signal, timeoutMs } = {}) {
+  async request(path, payload = {}, { signal, timeoutMs, method = 'POST' } = {}) {
     if (!this.apiKey) {
       throw new Error('JUSTAI_OPENAPI_API_KEY is not configured. Set an API key or complete Xiaojia Skill login first.')
     }
@@ -92,7 +92,7 @@ export class XiaojiaClient {
 
     try {
       const response = await this.fetchImpl(`${this.baseUrl}${path}`, {
-        method: 'POST',
+        method,
         redirect: 'error',
         headers: {
           Authorization: `Bearer ${this.apiKey}`,
@@ -100,7 +100,7 @@ export class XiaojiaClient {
           'X-Xiaojia-Source': this.source,
           'X-Xiaojia-Version': CLIENT_VERSION,
         },
-        body: JSON.stringify(payload),
+        body: method === 'GET' ? undefined : JSON.stringify(payload),
         signal: controller.signal,
       })
       const text = await response.text()
@@ -108,7 +108,7 @@ export class XiaojiaClient {
       try {
         result = text ? JSON.parse(text) : {}
       } catch {
-        throw new Error(`Xiaojia returned invalid JSON (HTTP ${response.status}).`)
+        throw Object.assign(new Error(`Xiaojia returned invalid JSON (HTTP ${response.status}).`), { httpStatus: response.status, invalidJson: true })
       }
       if (!response.ok) {
         const message = redact(responseMessage(result, `HTTP ${response.status}`), this.apiKey)
@@ -205,7 +205,7 @@ export class XiaojiaClient {
     waitForCompletion = true,
     videoPlan = false,
     videoModel,
-    engine = videoModel ? 'model' : 'auto',
+    engine = videoModel?.trim() ? 'model' : 'auto',
     timeoutMs = this.taskTimeoutMs,
     signal,
   } = {}) {
@@ -218,7 +218,7 @@ export class XiaojiaClient {
     const payload = {}
     if (videoPlan) {
       if (!['auto', 'code', 'model'].includes(engine)) throw new Error('视频引擎仅支持 auto、code 或 model')
-      if (engine === 'code' && videoModel) throw new Error('代码视频不使用 video_model')
+      if (engine !== 'model' && videoModel?.trim()) throw new Error('指定 video_model 时仅支持 model 引擎')
       payload.video_plan = true
       if (engine !== 'model') payload.allow_code_video = true
       const prefix = engine === 'code' ? '用代码制作：' : ''
@@ -234,7 +234,7 @@ export class XiaojiaClient {
     if (formData !== undefined) payload.form_data = formData
 
     if (videoPlan) {
-      const result = await this.request('/openapi/agent/chat_stream', { ...payload, stream: false }, { signal })
+      const result = await this.request('/openapi/agent/chat_stream', { ...payload, stream: false }, { signal, timeoutMs: Math.max(150_000, this.requestTimeoutMs) })
       return this.withConversationUrl(result, result.conversation_id || conversationId)
     }
 
@@ -276,10 +276,15 @@ export class XiaojiaClient {
     )
   }
 
+  async listModels({ signal } = {}) {
+    return this.request('/openapi/models', {}, { signal, method: 'GET' })
+  }
+
   async exportPpt({ conversationId, jobId, signal } = {}) {
     if (!conversationId?.trim()) throw new Error('需要会话 ID')
     const payload = { conversation_id: conversationId.trim() }
-    if (jobId) payload.job_id = jobId
+    if (jobId !== undefined && !jobId.trim()) throw new Error('任务 ID 不能为空')
+    if (jobId) payload.job_id = jobId.trim()
     return this.request('/openapi/ppt/export', payload, { signal })
   }
 
@@ -297,14 +302,16 @@ export class XiaojiaClient {
     if (priceConfirmationToken) pending_action.price_confirmation_token = priceConfirmationToken
     try {
       const result = await this.request('/openapi/agent/chat_stream', { conversation_id: conversationId, pending_action, stream: false }, { signal, timeoutMs: 150_000 })
+      if (!result.status) throw new TypeError('批准响应缺少状态')
       return this.withConversationUrl(result, conversationId)
     } catch (error) {
-      if (error.name !== 'AbortError' && !(error instanceof TypeError)) throw error
-      return {
-        web_url: this.withConversationUrl({}, conversationId).web_url,
+      const gateway = [502, 503, 504].includes(error.httpStatus)
+      const truncated = error.invalidJson && error.httpStatus >= 200 && error.httpStatus < 300
+      if (!gateway && !truncated && error.name !== 'AbortError' && !(error instanceof TypeError)) throw error
+      return this.withConversationUrl({
         status: 'pending', submission_status: 'unknown', conversation_id: conversationId, action_id: actionId,
         message: '批准响应超时或连接中断，提交结果尚未确认；请查询视频结果，不要重复批准。',
-      }
+      }, conversationId)
     }
   }
 

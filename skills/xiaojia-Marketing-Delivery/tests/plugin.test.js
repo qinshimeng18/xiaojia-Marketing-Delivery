@@ -40,6 +40,7 @@ test('plugin registers the full Xiaojia tool surface and bundled skill', async (
       'xiaojia_generate_image',
       'xiaojia_image_result',
       'xiaojia_credits',
+      'xiaojia_models',
       'xiaojia_export_ppt',
       'xiaojia_video',
     ],
@@ -239,4 +240,20 @@ test('npm package contains the runtime and bundled Skill only', async () => {
   }
   assert.equal(files.some(path => path.startsWith('tests/')), false)
   assert.equal(files.some(path => path.startsWith('scripts/')), false)
+})
+
+test('旧版视频查询缺报价仍返回网页，模型目录使用无请求体的 GET', async t => {
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push({ url, options })
+    return Response.json({ status: 'ok', action: { action_id: 'a' } })
+  })
+  const { ctx, tools } = fakeContext()
+  apply(ctx, { apiKey: 'test', baseUrl: 'https://example.test' })
+  const result = await tools.find(tool => tool.name === 'xiaojia_video').execute({ operation: 'result', conversation_id: 'c' }, {})
+  assert.equal(result.web_url, 'https://example.test/pages/agent/preview?conversation_id=c')
+  await tools.find(tool => tool.name === 'xiaojia_models').execute({}, {})
+  assert.equal(calls[1].url, 'https://example.test/openapi/models')
+  assert.equal(calls[1].options.method, 'GET')
+  assert.equal(calls[1].options.body, undefined)
 })

@@ -23,6 +23,7 @@ const HELP = `小加 CLI — 原有 Skill / OpenAPI 的轻量命令行封装
   xiaojia upload-image FILE              上传本地原图到 COS
   xiaojia image-result JOB_ID            查询已有图片任务
   xiaojia preview HTTPS_URL              显示已有图片，不重新生成
+  xiaojia models                         查询账号可用模型
   xiaojia projects | skills | credits    查询资料库、技能或积分
   xiaojia ppt export ID [--job-id JOB]    导出 PPTX
   xiaojia video plan "视频需求" [--engine auto|code|model] [--video-model ID]  生成方案，暂不提交视频生成
@@ -76,8 +77,9 @@ export async function main(argv = process.argv.slice(2)) {
     console.log(values.json ? JSON.stringify({ help: HELP }) : HELP); return
   }
   const command = positionals[0]
+  if (values['job-id'] !== undefined && (command !== 'ppt' || positionals[1] !== 'export')) throw new Error('--job-id 仅用于 ppt export')
   if ((values.engine || values['video-model']) && (command !== 'video' || positionals[1] !== 'plan')) throw new Error('--engine 和 --video-model 仅用于视频规划')
-  if (!['login', 'doctor', 'chat', 'chat-result', 'image', 'upload-image', 'image-result', 'preview', 'projects', 'skills', 'credits', 'ppt', 'video'].includes(command)) {
+  if (!['login', 'doctor', 'chat', 'chat-result', 'image', 'upload-image', 'image-result', 'preview', 'models', 'projects', 'skills', 'credits', 'ppt', 'video'].includes(command)) {
     throw new Error('未知命令；本地 Agent 已移除，请用 xiaojia chat "需求" 或 xiaojia --help')
   }
   const controller = new AbortController()
@@ -115,7 +117,7 @@ export async function main(argv = process.argv.slice(2)) {
       if (result.job_id) console.log(`任务：${safe(result.job_id)}`)
     }
     if (result.status === 'error' || result.status === 'failed' || (typeof result.status === 'number' && result.status < 0) || result.generation_status === 'failed') process.exitCode = 1
-    else if (['running', 'pending', 'timeout'].includes(result.status) || ['pending', 'queued', 'running', 'timeout'].includes(result.generation_status)) process.exitCode = 2
+    else if (['running', 'pending', 'timeout'].includes(result.status) || ['pending', 'queued', 'running', 'executing', 'timeout'].includes(result.generation_status)) process.exitCode = 2
   }
   try {
     if (command === 'preview') {
@@ -145,6 +147,7 @@ export async function main(argv = process.argv.slice(2)) {
       await emit(await client.uploadImage({ filename: basename(file), contentType, bytes: await readFile(file), ...options }))
       return
     }
+    if (command === 'models') { await emit(await client.listModels(options)); return }
     if (['projects', 'skills', 'credits'].includes(command)) { await emit(await client.call(command === 'credits' ? '/openapi/credits/balance' : `/openapi/${command}/list`, {}, options)); return }
     if (['chat-result', 'image-result'].includes(command)) {
       if (!positionals[1]) throw new Error('缺少任务或会话 ID')
@@ -182,9 +185,19 @@ export async function main(argv = process.argv.slice(2)) {
   }
 }
 
+const quoteArg = value => "'" + String(value).replaceAll("'", "'\\''") + "'"
+
+function validModelQuote(value) {
+  if (typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value.trim())) value = Number(value)
+  return Number.isFinite(value) && value >= 0
+}
+
 export function humanResult(result, json) {
   if (result.pptx_url) return result.pptx_url
   const type = result.content_type || result.branch
+  if (['ppt', 'html'].includes(type) && result.status && result.status !== 'completed') {
+    return [result.status, result.message, result.web_url].filter(Boolean).join('\n')
+  }
   if (type === 'html' && result.web_url) return result.web_url
   if (type === 'ppt') {
     const lines = []
@@ -192,8 +205,10 @@ export function humanResult(result, json) {
       if (deck.type !== 'ppt') continue
       lines.push(`${deck.slide_count} 页（${deck.job_id}）`)
       for (const slide of deck.slides || []) lines.push(`${slide.index}. ${slide.title || ''}`)
+      if (result.result?.export_available && result.conversation_id && deck.job_id) {
+        lines.push(`需要文件时用 xiaojia ppt export ${quoteArg(result.conversation_id)} --job-id ${quoteArg(deck.job_id)}`)
+      }
     }
-    if (result.result?.export_available) lines.push('需要文件时用 xiaojia ppt export 会话ID --job-id 任务ID')
     return [...lines, result.web_url].filter(Boolean).join('\n') || json
   }
   const video = result.video || result
@@ -212,13 +227,17 @@ export function humanResult(result, json) {
   }
   if (state === 'paused') {
     const question = video.waiting_for_input
-    return display('制作暂停，请前往网页处理。', typeof question === 'string' ? question : JSON.stringify(question || ''))
+    return display('制作暂停，请前往网页处理。', typeof question === 'string' ? question : JSON.stringify(question ?? undefined))
   }
   if (['rejected', 'expired', 'superseded', 'cancelled'].includes(state)) return display(`方案已结束（${state}）`)
-  if (state === 'completed' && (video.engine === 'code' || video.video_urls?.length)) {
+  if (state === 'completed') {
     return display(video.video_urls?.length ? '视频生成完成。' : '暂无视频链接，请到网页查看。')
   }
-  if (['queued', 'running', 'executing'].includes(state) || video.status === 'accepted' && video.engine === 'code') {
+  if (state === 'queued') {
+    const code = video.engine === 'code' || video.action?.params?.creation_mode === 'code'
+    return display(code ? '视频排队中，排队期间同样占用预占积分。' : '视频排队中。', '至少 60 秒后再查询，可继续对话。', query)
+  }
+  if (['running', 'executing'].includes(state) || video.status === 'accepted' && video.engine === 'code') {
     return display(video.message || '视频正在制作。', '至少 60 秒后再查询，可继续对话。', query)
   }
   const confirmation = result.input_required || video.action
@@ -232,21 +251,25 @@ export function humanResult(result, json) {
     const quoted = code
       ? [range?.min, range?.max, action.reserve_credits, action.max_credits].every(valid)
         && range.min <= range.max && typeof action.billing_notice === 'string' && action.billing_notice.trim()
-      : String(quote ?? '').trim()
+      : validModelQuote(quote)
     if (!quoted) return url || '请到小加网页查看方案，暂不可批准。'
     const lines = [code ? '代码视频' : '视频模型', action.summary || '视频方案']
+    if (action.msg) lines.push(action.msg)
     if (code) {
       if (action.params.brief) lines.push(action.params.brief)
-      lines.push(`预估 ${range.min}～${range.max} 积分，预占 ${action.reserve_credits}，上限 ${action.max_credits}`, action.billing_notice)
+      lines.push(`预估 ${range.min}～${range.max} 积分，上限 ${action.max_credits} 积分`,
+        `批准即预占 ${action.reserve_credits} 积分，排队期间同样占用，排队超时、失败或取消后释放退回。`, action.billing_notice)
+      if (typeof action.balance_notice === 'string' && action.balance_notice.trim()) lines.push(action.balance_notice)
+      else if (action.credit_balance_low === true) lines.push('余额偏低，请核对可用积分。')
     } else {
-      if (action.msg) lines.push(action.msg)
       if (action.old_quote_credits !== undefined) lines.push(`原报价：${action.old_quote_credits} 积分`)
       lines.push(`当前报价：${quote} 积分`)
     }
     if (action.revision !== undefined) lines.push(`方案版本：${action.revision}`)
     if (!code && action.params?.script) lines.push('', action.params.script)
-    if (conversation && action.action_id && Number.isInteger(action.revision) && action.revision > 0 && !video.job_id && (!state || state === 'pending') && !['accepted', 'error'].includes(video.status) && (code || ['pending', undefined].includes(action.status))) {
-      const quoteArg = value => "'" + String(value).replaceAll("'", "'\\''") + "'"
+    if (conversation && action.action_id && Number.isInteger(action.revision) && action.revision > 0 && !video.job_id
+        && ['pending', undefined].includes(video.generation_status) && !['accepted', 'error', 'failed'].includes(video.status)
+        && ['pending', undefined].includes(action.status)) {
       let command = `xiaojia video approve ${quoteArg(conversation)} --action ${quoteArg(action.action_id)} --revision ${action.revision} --confirm`
       if (!code && action.price_confirmation_token) command += ` --price-token ${quoteArg(action.price_confirmation_token)}`
       lines.push('', '请核对最新方案和费用，确认后执行：', command)
