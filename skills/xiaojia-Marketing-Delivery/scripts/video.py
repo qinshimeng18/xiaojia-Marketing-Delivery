@@ -2,6 +2,7 @@
 """视频方案/批准/拒绝/结果；生成仍由既有小加 Agent 执行。"""
 import argparse
 import json
+from http.client import IncompleteRead
 from urllib.error import HTTPError, URLError
 
 from _common import build_marketing_conversation_url, build_request, get_api_key, get_default_timeout, open_json, openapi_upload_image
@@ -63,10 +64,12 @@ def main():
             path = "/openapi/agent/chat_stream"
         request = build_request(path, payload, get_api_key(timeout=args.timeout))
         try:
-            result = open_json(request, timeout=args.timeout)
+            result = open_json(request, timeout=args.timeout, propagate_disconnect=args.operation == "approve")
+            if args.operation == "approve" and (not isinstance(result, dict) or not result.get("status")):
+                raise ConnectionError("批准响应缺少状态")
         except HTTPError:
             raise
-        except (TimeoutError, URLError, ConnectionError):
+        except (TimeoutError, URLError, ConnectionError, IncompleteRead, UnicodeDecodeError, json.JSONDecodeError):
             if args.operation != "approve":
                 raise
             result = {

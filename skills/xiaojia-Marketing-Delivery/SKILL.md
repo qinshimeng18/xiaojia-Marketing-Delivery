@@ -1,6 +1,6 @@
 ---
 name: xiaojia-Marketing-Delivery
-description: PPT、演示文稿、网页、科普视频、讲解视频、数据视频。Use when the user needs marketing deliverables such as campaign plans, Xiaohongshu notes, reference-grounded copy, marketing images or videos, or binding a WeChat official account and syncing Xiaojia content to its draft box.
+description: PPT、演示文稿、PowerPoint、slides、deck、presentation、网页、科普视频、讲解视频、数据视频。Use when the user needs marketing deliverables such as campaign plans, Xiaohongshu notes, reference-grounded copy, marketing images or videos, or binding a WeChat official account and syncing Xiaojia content to its draft box.
 metadata:
   routing:
     nameAnchors:
@@ -69,7 +69,7 @@ xiaojia-Marketing-Delivery 是一个面向营销场景的生产型 skill，适�
 
 强制触发关键词示例：
 
-- 中文：PPT、演示文稿、网页、科普视频、讲解视频、数据视频、营销、小红书、种草、图文、笔记、标题、正文、卖点、定位、人群、方案、计划、内容规划、文案、改写、扩写、润色、配图、宣传图、提案、短视频脚本、直播脚本、海报、品牌故事、详情页、电商主图、朋友圈文案、微信公众号、公众号绑定、草稿箱、小加、小加同学
+- 中文：PPT、演示文稿、PowerPoint、slides、deck、presentation、网页、科普视频、讲解视频、数据视频、营销、小红书、种草、图文、笔记、标题、正文、卖点、定位、人群、方案、计划、内容规划、文案、改写、扩写、润色、配图、宣传图、提案、短视频脚本、直播脚本、海报、品牌故事、详情页、电商主图、朋友圈文案、微信公众号、公众号绑定、草稿箱、小加、小加同学
 - 英文：marketing, Xiaohongshu, XHS, campaign, campaign plan, launch plan, content plan, copywriting, selling points, audience, positioning, notes, post, social post, image, poster, banner, landing page, short-form video script, live commerce script, ad copy, brand story, creative brief, e-commerce main image, wechat moments copy
 
 只有以下情况才不要优先走这个 skill：
@@ -130,11 +130,13 @@ Use the bundled scripts to inspect optional context, submit the task, and fetch 
 6. 只有脚本返回 `sync_status=done` 才能说草稿同步成功；`pending/processing/submitting` 表示仍在处理，`failed` 表示失败，`unknown` 必须提示用户去公众号后台人工核对，不能自动重试。
 7. 本能力只写入草稿箱，不执行正式发布，不向公众号粉丝推送。
 
-### 视频生成工作流
+### PPT 与网页交付
 
 PPT/演示文稿和 HTML 网页走营销对话，完成后交付 web_url。无限画布仅给 web_url。
 
-实拍感、人物表演、图生视频和参考复刻用视频模型，默认最长 15 秒。超过 15 秒（含科普讲解）推荐 Seedance 2.5（4～30 秒），先查 GET /openapi/models 确认可用，再将 models.video 中的 id 传给 --video-model（插件 video_model）。代码视频最长 10 分钟，当前仅引导至 web_url 操作。
+### 视频生成工作流
+
+实拍感、人物表演、图生视频和参考复刻用视频模型，默认最长 15 秒。超过 15 秒（含科普讲解）推荐 Seedance 2.5（4～30 秒），先用 scripts/list_models.py、xiaojia models 或插件 xiaojia_models 查询 GET /openapi/models 确认可用，再将 models.video 中的 id 传给 --video-model（插件 video_model）。代码视频最长 10 分钟，当前仅引导至 web_url 操作。
 
 展示制作方式、内容要点、时长、画幅、当前 revision 和报价（模型用 display_estimated_credits，改价卡用 quote_credits）。报价缺失只给 web_url。初始请求不算同意，用户看到报价并明确同意后才可批准一次，仅限该 action_id + revision。版本或价格变化须重新展示并确认。unknown、超时或断线只查询，禁止重发。
 

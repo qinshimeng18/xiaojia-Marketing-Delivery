@@ -1,10 +1,10 @@
 # xiaojia-Marketing-Delivery
 
-## PPT、演示文稿、网页、科普视频、讲解视频、数据视频
+## PPT、演示文稿、PowerPoint、slides、deck、presentation、网页、科普视频、讲解视频、数据视频
 
 PPT/演示文稿和 HTML 网页走营销对话，完成后交付 web_url。无限画布仅给 web_url。
 
-实拍感、人物表演、图生视频和参考复刻用视频模型，默认最长 15 秒。超过 15 秒（含科普讲解）推荐 Seedance 2.5（4～30 秒），先查 GET /openapi/models 确认可用，再将 models.video 中的 id 传给 --video-model（插件 video_model）。代码视频最长 10 分钟，当前仅引导至 web_url 操作。
+实拍感、人物表演、图生视频和参考复刻用视频模型，默认最长 15 秒。超过 15 秒（含科普讲解）推荐 Seedance 2.5（4～30 秒），先用 scripts/list_models.py、xiaojia models 或插件 xiaojia_models 查询 GET /openapi/models 确认可用，再将 models.video 中的 id 传给 --video-model（插件 video_model）。代码视频最长 10 分钟，当前仅引导至 web_url 操作。
 
 展示制作方式、内容要点、时长、画幅、当前 revision 和报价（模型用 display_estimated_credits，改价卡用 quote_credits）。报价缺失只给 web_url。初始请求不算同意，用户看到报价并明确同意后才可批准一次，仅限该 action_id + revision。版本或价格变化须重新展示并确认。unknown、超时或断线只查询，禁止重发。 脚本与 CLI 批准必须传 --revision N --confirm。
 
