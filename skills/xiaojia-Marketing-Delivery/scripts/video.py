@@ -2,6 +2,7 @@
 """视频方案/批准/拒绝/结果；生成仍由既有小加 Agent 执行。"""
 import argparse
 import json
+from http.client import IncompleteRead
 from urllib.error import HTTPError, URLError
 
 from _common import build_marketing_conversation_url, build_request, get_api_key, get_default_timeout, open_json, openapi_upload_image
@@ -10,6 +11,7 @@ from _common import build_marketing_conversation_url, build_request, get_api_key
 def main():
     parser = argparse.ArgumentParser(description="小加视频生成：先方案，明确确认后付费生成")
     parser.add_argument("operation", choices=["plan", "result", "approve", "reject"])
+    parser.add_argument("--engine", choices=["auto", "code", "model"], help="仅 plan，默认 auto")
     parser.add_argument("--video-model", help="仅 plan，使用 /openapi/models 中的视频模型 ID")
     parser.add_argument("--message", default="")
     parser.add_argument("--image-file", action="append", default=[], help="方案参考图，可重复传入")
@@ -20,6 +22,8 @@ def main():
     parser.add_argument("--price-token", default="")
     parser.add_argument("--timeout", type=int, default=get_default_timeout())
     args = parser.parse_args()
+    if args.engine and args.operation != "plan":
+        parser.error("--engine 只用于 plan")
     if args.video_model and args.operation != "plan":
         parser.error("--video-model 只用于 plan")
     if args.image_file and args.operation != "plan":
@@ -27,7 +31,17 @@ def main():
     if args.operation == "plan":
         if not args.message.strip():
             parser.error("plan 需要 --message")
-        payload = {"message": f"请生成视频方案，展示分镜和预计积分，等待确认后再生成视频。需求：{args.message}", "video_plan": True, "stream": False}
+        engine = args.engine or ("model" if args.video_model else "auto")
+        if engine == "code" and args.video_model:
+            parser.error("代码视频不使用 --video-model")
+        prefix = "用代码制作：" if engine == "code" else ""
+        detail = "分镜" if engine == "model" else "制作要求"
+        payload = {
+            "message": f"{prefix}请生成视频方案，展示{detail}和预计积分，等待确认后再生成视频。需求：{args.message}",
+            "video_plan": True, "stream": False,
+        }
+        if engine != "model":
+            payload["allow_code_video"] = True
         if args.video_model and args.video_model.strip():
             payload["video_model"] = args.video_model.strip()
         if args.conversation_id:
@@ -48,6 +62,8 @@ def main():
             parser.error("需要 --conversation-id")
         payload = {"conversation_id": args.conversation_id}
         path = "/openapi/videos/result"
+        if args.operation == "result" and args.action_id:
+            payload["action_id"] = args.action_id
         if args.operation in {"approve", "reject"}:
             if not args.action_id:
                 parser.error("需要 --action-id")
@@ -63,10 +79,10 @@ def main():
             path = "/openapi/agent/chat_stream"
         request = build_request(path, payload, get_api_key(timeout=args.timeout))
         try:
-            result = open_json(request, timeout=args.timeout)
+            result = open_json(request, timeout=args.timeout, propagate_disconnect=args.operation == "approve")
         except HTTPError:
             raise
-        except (TimeoutError, URLError, ConnectionError):
+        except (TimeoutError, URLError, ConnectionError, IncompleteRead):
             if args.operation != "approve":
                 raise
             result = {
@@ -78,7 +94,9 @@ def main():
     if conversation and not result.get("web_url"):
         result["web_url"] = build_marketing_conversation_url(conversation)
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    if result.get("status") == "pending":
+    if result.get("generation_status") == "failed":
+        return 1
+    if result.get("generation_status") in {"queued", "running"} or result.get("status") == "pending":
         return 2
     return 1 if result.get("status") in {"error", "failed"} else 0
 

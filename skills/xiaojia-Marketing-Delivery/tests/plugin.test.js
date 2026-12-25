@@ -40,6 +40,7 @@ test('plugin registers the full Xiaojia tool surface and bundled skill', async (
       'xiaojia_generate_image',
       'xiaojia_image_result',
       'xiaojia_credits',
+      'xiaojia_export_ppt',
       'xiaojia_video',
     ],
   )

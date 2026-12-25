@@ -142,3 +142,28 @@ test('video approval network timeout is unknown pending, not failed or retried',
   client.fetchImpl = async () => jsonResponse({ status: 'error', message: 'forbidden' }, 403)
   await assert.rejects(client.approveVideo({ conversationId: 'c1', actionId: 'a1', revision: 1 }), /forbidden/)
 })
+
+test('引擎选择只影响规划，实际方式由返回卡决定', async () => {
+  const card = { status: 'input_required', conversation_id: 'c', input_required: { action_id: 'a', revision: 1, display_estimated_credits: 8 } }
+  for (const engine of ['code', 'auto', 'model']) {
+    const calls = []
+    const client = new XiaojiaClient({ apiKey: 'test', fetchImpl: queuedFetch([jsonResponse(card)], calls) })
+    const result = await client.chat({ videoPlan: true, engine, message: '讲解' })
+    const body = JSON.parse(calls[0].options.body)
+    assert.equal(body.allow_code_video, engine === 'model' ? undefined : true)
+    assert.equal(body.message.startsWith('用代码制作：'), engine === 'code')
+    assert.equal(body.stream, false)
+    assert.deepEqual(result.input_required, card.input_required)
+  }
+})
+
+test('单次按动作查询，导出只提交归属 ID', async () => {
+  const calls = []
+  const client = new XiaojiaClient({ apiKey: 'test', fetchImpl: queuedFetch([
+    jsonResponse({ status: 'ok', engine: 'code', generation_status: 'queued' }),
+    jsonResponse({ status: 'ok', pptx_url: 'https://example.org/a.pptx' }),
+  ], calls) })
+  await client.videoResult({ conversationId: 'c', actionId: 'a' })
+  await client.exportPpt({ conversationId: 'c', slides: [{}] })
+  assert.deepEqual(calls.map(call => JSON.parse(call.options.body)), [{ conversation_id: 'c', action_id: 'a' }, { conversation_id: 'c' }])
+})

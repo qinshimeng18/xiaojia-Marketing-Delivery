@@ -125,6 +125,7 @@ test('CLI 直接调用图片/对话/视频 API，不运行本地 Agent、不写�
       '/openapi/agent/chat_submit': { status: 'accepted', conversation_id: 'c1' },
       '/openapi/agent/chat_result': { status: 'completed', conversation_id: 'c1', text: '服务端结果' },
       '/openapi/agent/chat_stream': { status: 'input_required', conversation_id: 'v1' },
+      '/openapi/ppt/export': { status: 'ok', pptx_url: 'https://example.org/a.pptx' },
       '/openapi/videos/result': { status: 'ok', action: { action_id: 'a1', revision: 1 } },
     }
     res.end(JSON.stringify(responses[req.url] || { status: 'error' }))
@@ -141,6 +142,9 @@ test('CLI 直接调用图片/对话/视频 API，不运行本地 Agent、不写�
   assert.equal(chat.code, 0, chat.stderr)
   assert.match(chat.stdout, /服务端结果/)
   assert.deepEqual(calls.find(call => call.path.endsWith('chat_submit')).body, { message: 'hello', conversation_id: 'c1', project_id: ['p1'], skill_id: ['s1'] })
+  const ppt = await runCLI(['ppt', 'export', 'c', '--job-id', 'j', '--json'], env)
+  assert.equal(JSON.parse(ppt.stdout).pptx_url, 'https://example.org/a.pptx')
+  assert.deepEqual(calls.at(-1).body, { conversation_id: 'c', job_id: 'j' })
   const plan = await runCLI(['video', 'plan', '宣传视频', '--video-model', 'm1', '--json'], env)
   assert.equal(plan.code, 0, plan.stderr)
   assert.equal(calls.find(call => call.path.endsWith('chat_stream')).body.video_model, 'm1')
@@ -219,4 +223,32 @@ test('缺报价只提供网页，零积分仍是有效报价', () => {
   assert.equal(humanResult(result, ''), result.web_url)
   result.action.display_estimated_credits = 0
   assert.match(humanResult(result, ''), /--revision 2 --confirm/)
+})
+
+test('代码卡完整报价才展示批准命令，已提交或终态不可重复批准', () => {
+  const action = {
+    action_id: 'a', revision: 3, params: { creation_mode: 'code', brief: '30 秒横屏' },
+    estimated_credit_range: { min: 120, max: 300 }, reserve_credits: 100, max_credits: 1000, billing_notice: '请留意余额',
+  }
+  const result = { conversation_id: 'c', engine: 'code', web_url: 'https://example.org', action }
+  const output = humanResult(result, '')
+  for (const text of ['30 秒横屏', '120～300', '预占 100', '上限 1000', '请留意余额', '--revision 3 --confirm']) assert.ok(output.includes(text))
+  for (const key of ['estimated_credit_range', 'reserve_credits', 'max_credits', 'billing_notice']) {
+    assert.equal(humanResult({ ...result, action: { ...action, [key]: undefined } }, ''), result.web_url)
+  }
+  for (const generation_status of ['running', 'queued', 'failed', 'paused', 'completed', 'expired', 'cancelled', 'superseded', 'rejected']) {
+    const text = humanResult({ ...result, generation_status, waiting_for_input: '选择颜色', error: { message: '制作中断' }, billing: { refunded_credits: 88 } }, '')
+    assert.doesNotMatch(text, /approve/)
+    if (generation_status === 'paused') assert.match(text, /选择颜色/)
+    if (generation_status === 'failed') assert.match(text, /制作中断.*88/s)
+    if (generation_status === 'queued') assert.match(text, /60 秒.*--action/s)
+  }
+  assert.doesNotMatch(humanResult({ ...result, submission_status: 'unknown' }, ''), /approve/)
+})
+
+test('演示文稿展示页数标题，网页给链接', () => {
+  const deck = { type: 'ppt', job_id: 'j', slide_count: 1, slides: [{ index: 1, title: '市场分析' }] }
+  const result = { branch: 'ppt', result: { components: [deck] }, web_url: 'https://example.org' }
+  assert.match(humanResult(result, ''), /1 页.*市场分析.*example.org/s)
+  assert.equal(humanResult({ ...result, branch: 'html' }, ''), result.web_url)
 })

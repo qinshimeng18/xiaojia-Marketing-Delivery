@@ -28,13 +28,13 @@ description: PPT、演示文稿、网页、科普视频、讲解视频、数据�
 
 ## 视频流程
 
-PPT/演示文稿和 HTML 网页走营销对话，完成后交付 web_url。无限画布仅给 web_url。
+PPT/演示文稿和 HTML 网页走营销对话。按 result.components 列出 PPT 页数、标题及 web_url。仅用户要文件且 export_available 为真时用 scripts/export_ppt.py --conversation-id ID [--job-id JOB]、xiaojia ppt export ID [--job-id JOB] 或插件 xiaojia_export_ppt，多份时指定 job_id，交付 pptx_url。HTML 给 web_url 或将组件 html 保存为文件。无限画布仅给 web_url。
 
-实拍感、人物表演、图生视频和参考复刻用视频模型，默认最长 15 秒。超过 15 秒（含科普讲解）推荐 Seedance 2.5（4～30 秒），先查 GET /openapi/models 确认可用，再将 models.video 中的 id 传给 --video-model（插件 video_model）。代码视频最长 10 分钟，当前仅引导至 web_url 操作。
+实拍感、人物表演、图生视频和参考复刻用视频模型，默认最长 15 秒。超过 15 秒且要模型或用户不要代码视频时推荐 Seedance 2.5（4～30 秒），先查 GET /openapi/models 确认可用，再将 models.video 中的 id 传给 --video-model（插件 video_model）。科普、讲解、数据图表、流程和教程默认用代码视频，最长 10 分钟。规划用 --engine auto|code|model（插件 engine），默认 auto 由服务端选择，指定视频模型时默认 model。按返回卡 params.creation_mode=code 识别代码视频，不能凭请求推断。
 
-展示制作方式、内容要点、时长、画幅、当前 revision 和报价（模型用 display_estimated_credits，改价卡用 quote_credits）。报价缺失只给 web_url。初始请求不算同意，用户看到报价并明确同意后才可批准一次，仅限该 action_id + revision。版本或价格变化须重新展示并确认。unknown、超时或断线只查询，禁止重发。
+展示制作方式、内容要点、时长、画幅、当前 revision 和报价（模型用 display_estimated_credits，改价卡用 quote_credits，代码视频展示 estimated_credit_range、reserve_credits 预占、max_credits 上限及 billing_notice 余额提示）。报价缺失只给 web_url。初始请求不算同意，用户看到报价并明确同意后才可批准一次，仅限该 action_id + revision。版本或价格变化须重新展示并确认。unknown、超时或断线只查询，禁止重发。代码视频批准后立即给 web_url，由宿主至少间隔 60 秒按会话和 action_id 单次查询，不阻塞对话。failed 转述 error.message 和 billing.refunded_credits，不自动重做。paused 展示 waiting_for_input 并引导到 web_url。
 
-使用 `xiaojia_video(operation="plan", message=...)` 请求视频方案，再用 `operation="result"` 与会话 ID 读取方案。展示分镜、预计积分和 revision；只有用户明确确认后才传 `operation="approve"`、`action_id`、当前 `revision` 和 `confirmed=true`。用户拒绝时使用 reject，修改方案通过原会话续聊。版本或价格变化后重新确认，不猜确认令牌。
+使用 `xiaojia_video(operation="plan", message=...)` 请求视频方案，再用 `operation="result"` 与会话 ID 读取方案。按制作方式展示方案、报价和 revision；只有用户明确确认后才传 `operation="approve"`、`action_id`、当前 `revision` 和 `confirmed=true`。用户拒绝时使用 reject，修改方案通过原会话续聊。版本或价格变化后重新确认，不猜确认令牌。
 
 批准返回 accepted 不代表视频生成完成；继续查询 result，只有 `generation_status=completed` 且有 `video_urls` 才交付视频。超时或结果未知时先查询，不重新创建付费任务。视频优先原生展示，不支持时给真实视频链接。
 

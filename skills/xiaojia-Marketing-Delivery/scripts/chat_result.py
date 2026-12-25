@@ -40,7 +40,7 @@ def main() -> int:
         progress_callback=on_progress,
     )
     conversation_id = str(result.get("conversation_id", "") or "")
-    if conversation_id:
+    if conversation_id and not result.get("web_url"):
         result["web_url"] = build_marketing_conversation_url(conversation_id)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result.get("status") == "completed" else 1

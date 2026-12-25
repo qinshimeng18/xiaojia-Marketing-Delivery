@@ -205,6 +205,7 @@ export class XiaojiaClient {
     waitForCompletion = true,
     videoPlan = false,
     videoModel,
+    engine = videoModel ? 'model' : 'auto',
     timeoutMs = this.taskTimeoutMs,
     signal,
   } = {}) {
@@ -216,7 +217,13 @@ export class XiaojiaClient {
     }
     const payload = {}
     if (videoPlan) {
+      if (!['auto', 'code', 'model'].includes(engine)) throw new Error('视频引擎仅支持 auto、code 或 model')
+      if (engine === 'code' && videoModel) throw new Error('代码视频不使用 video_model')
       payload.video_plan = true
+      if (engine !== 'model') payload.allow_code_video = true
+      const prefix = engine === 'code' ? '用代码制作：' : ''
+      const detail = engine === 'model' ? '分镜' : '制作要求'
+      message = `${prefix}请生成视频方案，展示${detail}和预计积分，等待确认后再生成视频。需求：${message}`
       if (videoModel?.trim()) payload.video_model = videoModel.trim()
     }
     if (String(message).trim()) payload.message = String(message)
@@ -269,6 +276,21 @@ export class XiaojiaClient {
     )
   }
 
+  async exportPpt({ conversationId, jobId, signal } = {}) {
+    if (!conversationId?.trim()) throw new Error('需要会话 ID')
+    const payload = { conversation_id: conversationId.trim() }
+    if (jobId) payload.job_id = jobId
+    return this.request('/openapi/ppt/export', payload, { signal })
+  }
+
+  async videoResult({ conversationId, actionId, signal } = {}) {
+    if (!conversationId?.trim()) throw new Error('需要会话 ID')
+    const payload = { conversation_id: conversationId }
+    if (actionId) payload.action_id = actionId
+    const result = await this.request('/openapi/videos/result', payload, { signal })
+    return this.withConversationUrl(result, conversationId)
+  }
+
   async approveVideo({ conversationId, actionId, revision, priceConfirmationToken, signal } = {}) {
     if (!String(conversationId || '').trim() || !String(actionId || '').trim() || !Number.isInteger(revision) || revision < 1) throw new Error('Video approval requires a conversation, action and current revision.')
     const pending_action = { op: 'approve_pending_action', action_id: actionId, revision }
@@ -279,6 +301,7 @@ export class XiaojiaClient {
     } catch (error) {
       if (error.name !== 'AbortError' && !(error instanceof TypeError)) throw error
       return {
+        web_url: this.withConversationUrl({}, conversationId).web_url,
         status: 'pending', submission_status: 'unknown', conversation_id: conversationId, action_id: actionId,
         message: '批准响应超时或连接中断，提交结果尚未确认；请查询视频结果，不要重复批准。',
       }

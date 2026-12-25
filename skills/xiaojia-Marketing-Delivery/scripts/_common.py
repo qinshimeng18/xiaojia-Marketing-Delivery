@@ -358,7 +358,7 @@ def build_request(path: str, payload: dict, api_key: str) -> urllib.request.Requ
     )
 
 
-def open_json(request: urllib.request.Request, timeout: int) -> dict:
+def open_json(request: urllib.request.Request, timeout: int, *, propagate_disconnect=False) -> dict:
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             body = response.read().decode("utf-8")
@@ -367,6 +367,8 @@ def open_json(request: urllib.request.Request, timeout: int) -> dict:
         print(error_body or str(exc), file=sys.stderr)
         raise SystemExit(1)
     except urllib.error.URLError as exc:
+        if propagate_disconnect:
+            raise
         print(f"Request failed: {exc}", file=sys.stderr)
         raise SystemExit(1)
 
