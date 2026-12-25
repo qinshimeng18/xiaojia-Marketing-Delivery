@@ -5,6 +5,7 @@ import { isAbsolute, join, resolve } from 'node:path'
 const API_KEY_ENV_NAME = 'JUSTAI_OPENAPI_API_KEY'
 const CONFIG_PATH_ENV_NAME = 'JUSTAI_OPENAPI_CONFIG'
 const DEFAULT_CONFIG_FILE_NAMES = [
+  '.xiaojia/config.json',
   '.codex/justai-openapi-chat.json',
   '.claude/justai-openapi-chat.json',
 ]
@@ -22,7 +23,7 @@ function candidateConfigPaths(env, home) {
   return paths
 }
 
-function readApiKeyFromLocalConfig(env, home) {
+function readApiKeyFromLocalConfig(env, home, baseUrl) {
   for (const path of candidateConfigPaths(env, home)) {
     if (!existsSync(path)) continue
     let config
@@ -33,6 +34,7 @@ function readApiKeyFromLocalConfig(env, home) {
     }
     if (!config || Array.isArray(config) || typeof config !== 'object') continue
     const apiKey = String(config.api_key || '').trim()
+    if (apiKey && baseUrl && String(config.base_url || 'https://justailab.com').replace(/\/+$/, '') !== baseUrl.replace(/\/+$/, '')) return ''
     if (apiKey) return apiKey
   }
   return ''
@@ -61,9 +63,9 @@ function readApiKeyFromShellRc(env, home) {
   return ''
 }
 
-export function resolveApiKey({ configuredValue = '', env = process.env, home = homedir() } = {}) {
+export function resolveApiKey({ configuredValue = '', baseUrl, env = process.env, home = homedir() } = {}) {
   return String(configuredValue || '').trim()
     || String(env[API_KEY_ENV_NAME] || '').trim()
-    || readApiKeyFromLocalConfig(env, home)
-    || readApiKeyFromShellRc(env, home)
+    || readApiKeyFromLocalConfig(env, home, baseUrl)
+    || (!baseUrl || baseUrl === 'https://justailab.com' ? readApiKeyFromShellRc(env, home) : '')
 }

@@ -4,10 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## 0.3.0（待发布）
+
+- 统一使用 `@qinshimeng81/dsh-xiaojia-marketing-delivery`。CLI、插件与 Python 共用登录配置，支持分步登录。
+- 视频规划先提交后查询，保留会话 ID。普通对话遇到视频确认单转查公开报价，鉴权失败立即结束。
+- 支持参考图、历史会话引用、计费账户、模型和输出语言。PPT、网页与代码视频通过网页交付。
+
 ### Added
 
 - **DeepSeek Harness plugin** — Added an installable DSH bundle exposing Xiaojia chat, projects, Skill management, image generation and credit tools, together with the bundled `xiaojia-marketing-delivery` Skill.
-- **npm distribution** — Added public package metadata, Web/headless installation guidance, package-content tests and a repeatable release checklist for `dsh-xiaojia-marketing-delivery`.
+- **npm distribution** — Added public package metadata, Web/headless installation guidance, package-content tests and a repeatable release checklist for `@qinshimeng81/dsh-xiaojia-marketing-delivery`.
 - **Internal Skill automation scripts** — Added `create_skill.py`, `update_skill.py`, `get_skill.py`, and `delete_skill.py` for managing JustAI internal Skills through OpenAPI API keys. These scripts support automated test setup and cleanup without requiring `Session-Id`.
 - **Internal Skill list filters** — Expanded `list_skills.py` to match the backend Skill query options, including `source`, `enabled`, `category`, `sort_by`, pagination, details, and featured filters.
 - **Skill enablement updates** — Added `update_skill.py --enabled true/false` so existing Skills can be explicitly enabled or disabled during updates.

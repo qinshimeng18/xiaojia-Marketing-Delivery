@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 export const CLIENT_SOURCE = 'deepseek-harness'
-export const CLIENT_VERSION = '0.2.0'
+export const CLIENT_VERSION = '0.3.0'
 export const DEFAULT_BASE_URL = 'https://justailab.com'
 
 export function validateImageUploadSize(size) {
@@ -189,6 +189,7 @@ export class XiaojiaClient {
     }
     return {
       ...confirmed,
+      upload_id: uploadId,
       cos_key: new URL(confirmed.url).pathname,
       content_type: contentType,
       size: bytes.length,
@@ -203,6 +204,8 @@ export class XiaojiaClient {
     formId = '',
     formData,
     waitForCompletion = true,
+    billingMode, teamId, referenceImageUploadIds = [], referenceConversationIds = [],
+    language, imageModel, textModel, onSubmitted,
     videoPlan = false,
     videoModel,
     timeoutMs = this.taskTimeoutMs,
@@ -215,6 +218,16 @@ export class XiaojiaClient {
       throw new Error('form_data must be an object.')
     }
     const payload = {}
+    if (billingMode && !['team', 'personal'].includes(billingMode)) throw new Error('计费方式无效')
+    if (teamId != null && (!/^[1-9][0-9]*$/.test(teamId) || billingMode === 'personal')) throw new Error('团队 ID 无效或与个人计费冲突')
+    if (referenceImageUploadIds.length > 9) throw new Error('最多提供 9 张参考图')
+    if (billingMode) payload.billing_mode = billingMode
+    if (teamId) payload.team_id = teamId
+    if (referenceImageUploadIds.length) payload.reference_image_upload_ids = referenceImageUploadIds
+    if (referenceConversationIds.length) payload.reference_conversation_id = referenceConversationIds
+    if (language) payload.language = language
+    if (imageModel) payload.image_model = imageModel
+    if (textModel) payload.text_model = textModel
     if (videoPlan) {
       payload.video_plan = true
       if (videoModel?.trim()) payload.video_model = videoModel.trim()
@@ -226,45 +239,62 @@ export class XiaojiaClient {
     if (String(formId).trim()) payload.form_id = String(formId).trim()
     if (formData !== undefined) payload.form_data = formData
 
-    if (videoPlan) {
-      const result = await this.request('/openapi/agent/chat_stream', { ...payload, stream: false }, { signal, timeoutMs: Math.max(150_000, this.requestTimeoutMs) })
-      return this.withConversationUrl(result, result.conversation_id || conversationId)
-    }
-
     const submitted = await this.request('/openapi/agent/chat_submit', payload, { signal })
-    if (!waitForCompletion) return submitted
-    const resolvedConversationId = String(submitted.conversation_id || conversationId || '').trim()
-    if (!resolvedConversationId || !['accepted', 'running', 'pending'].includes(String(submitted.status || ''))) {
-      return this.withConversationUrl(submitted, resolvedConversationId)
+    const id = String(submitted.conversation_id || conversationId || '').trim()
+    if (!id || !['accepted', 'running', 'pending'].includes(submitted.status)) {
+      return this.chatResponse(submitted, id, { signal, videoPlan })
     }
-    return this.pollChat(resolvedConversationId, { timeoutMs, signal })
+    onSubmitted?.(id)
+    if (!waitForCompletion) return this.withConversationUrl(submitted, id)
+    const result = await this.pollChat(id, { timeoutMs, signal, videoPlan })
+    if (submitted.billing_mode) result.billing_mode = submitted.billing_mode
+    if (submitted.team_id) result.team_id = submitted.team_id
+    return result
+  }
+
+  async chatResponse(result, id, { signal, videoPlan } = {}) {
+    if (id && (result.content_type === 'agent_pending_action' || (videoPlan && result.status === 'completed'))) {
+      result = await this.videoResult({ conversationId: id, signal })
+      if (result.status === 'ok' && result.action) {
+        result = { ...result, status: 'input_required', message: '请展示当前版本及报价，用户明确同意后才可批准。' }
+      }
+    }
+    if (result.code === 'invalid_api_key') result.message = (result.message || '') + ' 请重新登录。'
+    return this.withConversationUrl(result, id)
   }
 
   withConversationUrl(result, conversationId) {
     if (!conversationId) return result
     return {
       ...result,
+      conversation_id: conversationId,
       web_url: result.web_url || `${this.baseUrl}/pages/agent/preview?conversation_id=${encodeURIComponent(conversationId)}`,
     }
   }
 
-  async pollChat(conversationId, { timeoutMs = this.taskTimeoutMs, signal } = {}) {
+  async pollChat(conversationId, { timeoutMs = this.taskTimeoutMs, signal, videoPlan } = {}) {
     const deadline = Date.now() + positiveInteger(timeoutMs, this.taskTimeoutMs, 'timeoutMs')
     let result = {}
     while (Date.now() < deadline) {
-      result = await this.request(
-        '/openapi/agent/chat_result',
-        { conversation_id: conversationId },
-        { signal, timeoutMs: Math.min(this.requestTimeoutMs, Math.max(deadline - Date.now(), 1)) },
-      )
-      if (['completed', 'failed'].includes(String(result.status || ''))) {
-        return this.withConversationUrl(result, conversationId)
+      try {
+        result = await this.request(
+          '/openapi/agent/chat_result',
+          { conversation_id: conversationId },
+          { signal, timeoutMs: Math.min(this.requestTimeoutMs, Math.max(deadline - Date.now(), 1)) },
+        )
+        if (['completed', 'failed', 'error', 'input_required'].includes(result.status) || result.content_type === 'agent_pending_action') {
+          return await this.chatResponse(result, conversationId, { signal, videoPlan })
+        }
+      } catch (error) {
+        if (signal?.aborted || (error.name !== 'AbortError' && !(error instanceof TypeError))) throw error
+        result = { status: 'running' }
+        break
       }
       const remaining = deadline - Date.now()
       if (remaining > 0) await wait(Math.min(this.pollIntervalMs, remaining), signal)
     }
     return this.withConversationUrl(
-      { ...result, status: result.status || 'timeout', message: result.message || 'Xiaojia task polling timed out.' },
+      { ...result, status: result.status || 'timeout', message: `仍在生成，会话 ${conversationId}。请查询 xiaojia chat-result ${conversationId}` },
       conversationId,
     )
   }

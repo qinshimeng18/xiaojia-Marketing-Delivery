@@ -2,10 +2,11 @@
 """视频方案/批准/拒绝/结果；生成仍由既有小加 Agent 执行。"""
 import argparse
 import json
+import sys
 from http.client import IncompleteRead
 from urllib.error import HTTPError, URLError
 
-from _common import build_marketing_conversation_url, build_request, get_api_key, get_default_timeout, open_json, openapi_upload_image
+from _common import build_marketing_conversation_url, build_request, get_api_key, get_default_timeout, open_json, add_chat_options, chat_options, poll_chat_result, chat_response
 
 
 def main():
@@ -13,7 +14,7 @@ def main():
     parser.add_argument("operation", choices=["plan", "result", "approve", "reject"])
     parser.add_argument("--video-model", help="仅 plan，使用 /openapi/models 中的视频模型 ID")
     parser.add_argument("--message", default="")
-    parser.add_argument("--image-file", action="append", default=[], help="方案参考图，可重复传入")
+    add_chat_options(parser)
     parser.add_argument("--conversation-id", default="")
     parser.add_argument("--action-id", default="")
     parser.add_argument("--revision", type=int)
@@ -28,22 +29,21 @@ def main():
     if args.operation == "plan":
         if not args.message.strip():
             parser.error("plan 需要 --message")
-        payload = {"message": f"请生成视频方案，展示分镜和预计积分，等待确认后再生成视频。需求：{args.message}", "video_plan": True, "stream": False}
+        payload = {"message": f"请生成视频方案，展示分镜和预计积分，等待确认后再生成视频。需求：{args.message}", "video_plan": True}
         if args.video_model and args.video_model.strip():
             payload["video_model"] = args.video_model.strip()
         if args.conversation_id:
             payload["conversation_id"] = args.conversation_id
-        if len(args.image_file) > 9:
-            parser.error("视频方案最多提供 9 张参考图，实际限制取决于模型")
-        if args.image_file:
-            upload_ids = []
-            for path in args.image_file:
-                result = openapi_upload_image(path, timeout=args.timeout)
-                if result.get("status") != "ok" or not result.get("upload_id"):
-                    raise SystemExit(result.get("message") or "参考图上传未完成")
-                upload_ids.append(result["upload_id"])
-            payload["reference_image_upload_ids"] = upload_ids
-        result = open_json(build_request("/openapi/agent/chat_stream", payload, get_api_key(timeout=args.timeout)), timeout=args.timeout)
+        payload.update(chat_options(args))
+        result = open_json(build_request("/openapi/agent/chat_submit", payload, get_api_key(timeout=args.timeout)), timeout=args.timeout)
+        cid = result.get("conversation_id") or args.conversation_id
+        if cid and result.get("status") in {"accepted", "running", "pending"}:
+            print(f"已提交，会话 {cid}", file=sys.stderr, flush=True)
+            scope = {k: result[k] for k in ("billing_mode", "team_id") if k in result}
+            result = poll_chat_result(cid, timeout=args.timeout, video_plan=True)
+            result.update(scope)
+        else:
+            result = chat_response(result, cid, video_plan=True)
     else:
         if not args.conversation_id:
             parser.error("需要 --conversation-id")
@@ -81,6 +81,8 @@ def main():
     if conversation and not result.get("web_url"):
         result["web_url"] = build_marketing_conversation_url(conversation)
     print(json.dumps(result, ensure_ascii=False, indent=2))
+    if result.get("status") in {"running", "pending", "accepted", "timeout"} and args.operation == "plan":
+        return 2
     if result.get("status") == "pending":
         return 2
     return 1 if result.get("status") in {"error", "failed"} else 0

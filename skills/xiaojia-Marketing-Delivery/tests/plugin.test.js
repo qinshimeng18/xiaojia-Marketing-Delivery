@@ -34,6 +34,7 @@ test('plugin registers the full Xiaojia tool surface and bundled skill', async (
     tools.map(tool => tool.name),
     [
       'xiaojia_chat',
+      'xiaojia_chat_result',
       'xiaojia_projects',
       'xiaojia_skills',
       'xiaojia_upload_image',
@@ -178,7 +179,7 @@ test('plugin uses the API key persisted by the documented login command', async 
   const home = await mkdtemp(join(tmpdir(), 'xiaojia-plugin-login-'))
   const configPath = join(home, '.codex', 'justai-openapi-chat.json')
   await mkdir(join(home, '.codex'), { recursive: true })
-  await writeFile(configPath, JSON.stringify({ api_key: 'persisted-key' }))
+  await writeFile(configPath, JSON.stringify({ api_key: 'persisted-key', base_url: 'https://example.test' }))
   t.after(() => rm(home, { recursive: true, force: true }))
 
   const originalFetch = globalThis.fetch
@@ -211,7 +212,8 @@ test('plugin uses the API key persisted by the documented login command', async 
 test('package exposes a public installable DSH bundle', async () => {
   const packageJson = JSON.parse(await readFile(resolve(packageRoot, 'package.json'), 'utf8'))
 
-  assert.equal(packageJson.name, 'dsh-xiaojia-marketing-delivery')
+  assert.equal(packageJson.name, '@qinshimeng81/dsh-xiaojia-marketing-delivery')
+  assert.equal(packageJson.version, '0.3.0')
   assert.equal(packageJson.private, undefined)
   assert.equal(packageJson.publishConfig.access, 'public')
   assert.equal(packageJson.dsh.bundle.patch, './cordis.patch.yml')

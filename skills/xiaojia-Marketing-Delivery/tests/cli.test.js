@@ -146,8 +146,8 @@ test('CLI 直接调用图片/对话/视频 API，不运行本地 Agent、不写�
   assert.deepEqual(calls.find(call => call.path.endsWith('chat_submit')).body, { message: 'hello', conversation_id: 'c1', project_id: ['p1'], skill_id: ['s1'] })
   const plan = await runCLI(['video', 'plan', '宣传视频', '--video-model', 'm1', '--json'], env)
   assert.equal(plan.code, 0, plan.stderr)
-  assert.equal(calls.find(call => call.path.endsWith('chat_stream')).body.video_model, 'm1')
-  assert.equal(calls.find(call => call.path.endsWith('chat_stream')).body.video_plan, true)
+  assert.equal(calls.find(call => call.body.video_plan).body.video_model, 'm1')
+  assert.equal(calls.find(call => call.body.video_plan).body.video_plan, true)
   const before = calls.length
   assert.equal((await runCLI(['video', 'approve', 'v1', '--action', 'a1', '--json'], env)).code, 1)
   assert.equal(calls.length, before)

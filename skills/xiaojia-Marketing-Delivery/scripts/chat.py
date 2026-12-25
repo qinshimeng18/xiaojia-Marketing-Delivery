@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import json
-from _common import get_default_timeout, submit_chat
+from _common import get_default_timeout, submit_chat, add_chat_options, chat_options, chat_response
 
 
 def _load_form_data(form_data_json: str, form_data_file: str) -> dict:
@@ -61,12 +61,14 @@ def main() -> int:
         default="",
         help="Optional JSON file path used to update the form before continuing.",
     )
+    add_chat_options(parser)
     args = parser.parse_args()
     form_data = _load_form_data(args.form_data_json, args.form_data_file)
     if not args.message and not args.form_id:
         raise SystemExit("--message 和 --form-id 至少提供一个")
 
     result = submit_chat(
+        options=chat_options(args),
         message=args.message,
         conversation_id=args.conversation_id,
         timeout=args.timeout,
@@ -75,8 +77,9 @@ def main() -> int:
         form_id=args.form_id,
         form_data=form_data,
     )
+    result = chat_response(result, result.get("conversation_id", args.conversation_id))
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    return 0 if result.get("status") in {"accepted", "running"} else 1
+    return 0 if result.get("status") in {"accepted", "running", "input_required", "completed"} else 1
 
 
 if __name__ == "__main__":

@@ -33,3 +33,12 @@ test('keeps explicit plugin configuration and environment variables higher prior
   )
   assert.equal(resolveApiKey({ env: { JUSTAI_OPENAPI_API_KEY: 'env-key' } }), 'env-key')
 })
+
+test('复用 CLI 登录且禁止跨站复用密钥', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'xiaojia-credentials-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  await mkdir(join(home, '.xiaojia'))
+  await writeFile(join(home, '.xiaojia/config.json'), JSON.stringify({ api_key: 'shared', base_url: 'https://justailab.com' }))
+  assert.equal(resolveApiKey({ env: {}, home }), 'shared')
+  assert.equal(resolveApiKey({ env: {}, home, baseUrl: 'https://other.test' }), '')
+})

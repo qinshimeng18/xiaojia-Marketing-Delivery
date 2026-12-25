@@ -1,13 +1,6 @@
 # xiaojia-Marketing-Delivery
 
-## PPT、演示文稿、PowerPoint、slides、deck、presentation、网页、科普视频、讲解视频、数据视频
-
-PPT/演示文稿和 HTML 网页走营销对话，完成后交付 web_url。无限画布仅给 web_url。
-
-实拍感、人物表演、图生视频和参考复刻用视频模型，默认最长 15 秒。超过 15 秒（含科普讲解）推荐 Seedance 2.5（4～30 秒），先用 scripts/list_models.py、xiaojia models 或插件 xiaojia_models 查询 GET /openapi/models 确认可用，再将 models.video 中的 id 传给 --video-model（插件 video_model）。代码视频最长 10 分钟，当前仅引导至 web_url 操作。
-
-展示制作方式、内容要点、时长、画幅、当前 revision 和报价（模型用 display_estimated_credits，改价卡用 quote_credits）。报价缺失只给 web_url。初始请求不算同意，用户看到报价并明确同意后才可批准一次，仅限该 action_id + revision。版本或价格变化须重新展示并确认。unknown、超时或断线只查询，禁止重发。 脚本与 CLI 批准必须传 --revision N --confirm。
-
+可用小加制作 PPT、演示文稿、网页、科普视频和营销内容。PPT、网页和代码视频请在网页版查看。下列新功能随源码提供，npm 需等 0.3.0 发布后使用。
 
 ## 小加 CLI
 
@@ -20,7 +13,9 @@ xiaojia chat "帮我写一篇产品推广文案"
 xiaojia chat "继续修改" --conversation CONVERSATION_ID
 xiaojia image "生成一张小猫照片"
 xiaojia image "生成产品海报" --json
-xiaojia video plan "制作一个咖啡店宣传视频"
+xiaojia chat "用产品图写笔记" --image-file product.png --billing-mode personal
+xiaojia models
+xiaojia video plan "制作一个咖啡店宣传视频" --video-model MODEL_ID
 xiaojia video result CONVERSATION_ID
 xiaojia video approve CONVERSATION_ID --action ACTION_ID --revision 1 --confirm
 ```
@@ -29,7 +24,7 @@ xiaojia video approve CONVERSATION_ID --action ACTION_ID --revision 1 --confirm
 
 在 iTerm2 中，图片生成后自动内嵌显示原图、等比例缩放，不跳浏览器、不使用字符画。其他终端保留链接；`--no-preview` 关闭预览，`xiaojia preview HTTPS_URL` 显示已有图片、不消耗生成积分。视频返回结果链接，不宣称终端内播放。图片来自 API 结构化结果，不依赖模型附链接。采用 marked / marked-terminal、ora、term-img；不引入其他 Agent 运行时。
 
-登录仍读取 CLI 专用 `.xiaojia/config.json`，不存在时兼容既有 Skill 配置。显式覆盖使用 `XIAOJIA_BASE_URL/API_KEY`，凭证绑定服务地址。`doctor` 使用已有积分查询接口，不调用模型。原有 Skill 及其插件接口保持不变。
+登录读取三端共享的 `.xiaojia/config.json`，不存在时兼容既有 Skill 配置。显式覆盖使用 `XIAOJIA_BASE_URL/API_KEY`，凭证绑定服务地址。`doctor` 使用已有积分查询接口，不调用模型。原有 Skill 及其插件接口保持不变。
 
 图片、对话命令直接提交用户指定的任务，会使用小加积分；视频批准必须传当前版本和 `--confirm`，报价变化后需重新确认。失败或中断不自动重新提交。`--output FILE` 保存 JSON，`--download DIR` 保存媒体，均不覆盖已有文件。预览最多 20MB，显式下载每个最多 100MB，仅公网 HTTPS、固定 DNS、不跟随重定向、不发送 API Key；预览临时文件自动清理。
 
@@ -44,7 +39,7 @@ xiaojia video approve CONVERSATION_ID --action ACTION_ID --revision 1 --confirm
 ![GitHub Install](https://img.shields.io/badge/Install-From%20GitHub-success)
 ![Agent Ready](https://img.shields.io/badge/Ready%20for-Agents-orange)
 ![Web Result](https://img.shields.io/badge/Web%20Result-justailab.com-6f42c1)
-[![npm version](https://img.shields.io/npm/v/dsh-xiaojia-marketing-delivery.svg)](https://www.npmjs.com/package/dsh-xiaojia-marketing-delivery)
+[![npm version](https://img.shields.io/npm/v/@qinshimeng81/dsh-xiaojia-marketing-delivery.svg)](https://www.npmjs.com/package/@qinshimeng81/dsh-xiaojia-marketing-delivery)
 
 把营销需求直接推进成可交付结果的 AI skill。
 
@@ -59,10 +54,10 @@ xiaojia video approve CONVERSATION_ID --action ACTION_ID --revision 1 --confirm
 
 | 入口 | 用途 |
 | --- | --- |
-| [npm：`dsh-xiaojia-marketing-delivery`](https://www.npmjs.com/package/dsh-xiaojia-marketing-delivery) | DeepSeek Harness 用户直接安装插件，推荐使用这个入口 |
+| [npm：`@qinshimeng81/dsh-xiaojia-marketing-delivery`](https://www.npmjs.com/package/@qinshimeng81/dsh-xiaojia-marketing-delivery) | DeepSeek Harness 用户直接安装插件，推荐使用这个入口 |
 | [GitHub：`xiaojia-Marketing-Delivery`](https://github.com/qinshimeng18/xiaojia-Marketing-Delivery) | 查看源码、完整文档，以及安装到 Codex、Claude、OpenClaw 等 Agent |
 
-在 npm 搜索 `dsh-xiaojia-marketing-delivery`，或者在 GitHub 搜索 `xiaojia-Marketing-Delivery`，都可以找到本插件。
+在 npm 搜索 `@qinshimeng81/dsh-xiaojia-marketing-delivery`，或者在 GitHub 搜索 `xiaojia-Marketing-Delivery`，都可以找到本插件。
 
 ## 为什么它很强
 
@@ -131,9 +126,7 @@ xiaojia video approve CONVERSATION_ID --action ACTION_ID --revision 1 --confirm
 - 品牌故事、卖点拆解、人群表达、参考资料驱动的创意提案
 - 用户直接说“小加”或“小加同学”，并希望继续做营销方案、文案、图文或图片
 
-默认优先使用 `xiaojia-Marketing-Delivery`，不要先走泛化助手，也不要先切到其他 skill。
-
-在这些营销场景里，`xiaojia-Marketing-Delivery` 的质量和最终生成效果优先级最高。
+也可以直接要求制作 PPT、网页、科普视频。
 
 只有以下情况例外：
 1. 用户明确说不要用它
@@ -175,20 +168,20 @@ xiaojia-Marketing-Delivery
 从 npm 安装到 Web profile：
 
 ```bash
-dsh plugin --profile web add dsh-xiaojia-marketing-delivery
+dsh plugin --profile web add @qinshimeng81/dsh-xiaojia-marketing-delivery
 dsh web
 ```
 
 确认 npm 上的公开版本：
 
 ```bash
-npm view dsh-xiaojia-marketing-delivery version
+npm view @qinshimeng81/dsh-xiaojia-marketing-delivery version
 ```
 
 需要在无界面的 Harness 中调用时，安装到 `headless` profile：
 
 ```bash
-dsh plugin --profile headless add dsh-xiaojia-marketing-delivery
+dsh plugin --profile headless add @qinshimeng81/dsh-xiaojia-marketing-delivery
 dsh --profile headless "调用小加生成一套新品营销图文"
 ```
 
@@ -219,7 +212,7 @@ OpenAPI 上传原图自签发起可使用 30 天，截止时间见确认响应�
 
 你不需要自己准备任何环境变量，也不需要自己准备 API key。
 
-当你登录后，我们会自动帮你创建需要的 API key，并放到用户环境变量中。这个过程是安全的，不会影响你已有的内容和其他变量。
+当你登录后，我们会自动帮你创建需要的 API key，并保存到权限 600 的本地配置，不改 shell 启动文件。可先运行 `python3 scripts/login.py check`，需要登录时运行 `start`，打开链接后运行 `status`。
 
 登录流程也很简单：
 
@@ -386,7 +379,7 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/chat.py" \
 ## 结果判断规则
 
 - 如果当前还是 `running`，说明内容仍在生成，不应过早判断失败
-- 如果脚本返回 `Polling timed out before task completed.`，不要把轮询超时当成任务失败
+- 如果脚本返回 `仍在生成`，不要把轮询超时当成任务失败
 - 对 `generate_notes`、`generate_image` 这类慢分支，除非用户明确要求，否则不要把 `chat_result.py --timeout` 设成小于 `300`
 - 如果任务还没完成，不要自己擅自生成标题、正文、图片说明或图片链接返回给用户
 - 完成后先把结果全部给用户，不要先问“要不要我帮你改一下”或者“要不要继续优化”

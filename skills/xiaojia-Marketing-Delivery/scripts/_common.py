@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import sys
 import time
+import tempfile
 import urllib.error
 import urllib.request
 
@@ -27,19 +28,13 @@ BASE_URL_ENV_NAME = "JUSTAI_OPENAPI_BASE_URL"
 TIMEOUT_ENV_NAME = "JUSTAI_OPENAPI_TIMEOUT"
 X_ENV_ENV_NAME = "JUSTAI_OPENAPI_X_ENV"
 DEFAULT_CONFIG_FILE_NAMES = (
+    "~/.xiaojia/config.json",
     "~/.codex/justai-openapi-chat.json",
     "~/.claude/justai-openapi-chat.json",
 )
 API_KEY_EXPORT_RE = re.compile(
     rf'^\s*export\s+{API_KEY_ENV_NAME}=(?P<quote>["\']?)(?P<value>.*?)(?P=quote)\s*$'
 )
-BASE_URL_EXPORT_RE = re.compile(
-    rf'^\s*export\s+{BASE_URL_ENV_NAME}=(?P<quote>["\']?)(?P<value>.*?)(?P=quote)\s*$'
-)
-TIMEOUT_EXPORT_RE = re.compile(
-    rf'^\s*export\s+{TIMEOUT_ENV_NAME}=(?P<quote>["\']?)(?P<value>.*?)(?P=quote)\s*$'
-)
-
 
 def _candidate_config_paths(home: Path | None = None) -> list[Path]:
     paths = []
@@ -73,24 +68,6 @@ def _load_local_config(home: Path | None = None) -> tuple[dict, Path | None]:
         if isinstance(data, dict):
             return data, path
     return {}, None
-
-
-def _write_export_line(lines: list[str], pattern: re.Pattern[str], export_line: str) -> list[str]:
-    replaced = False
-    updated_lines = []
-    for line in lines:
-        if pattern.match(line):
-            if not replaced:
-                updated_lines.append(export_line)
-                replaced = True
-            continue
-        updated_lines.append(line)
-
-    if not replaced:
-        if updated_lines and not updated_lines[-1].endswith("\n"):
-            updated_lines[-1] = f"{updated_lines[-1]}\n"
-        updated_lines.append(export_line)
-    return updated_lines
 
 
 def _resolve_value(
@@ -152,10 +129,6 @@ def _get_shell_rc_candidates(shell_env: str | None = None, home: Path | None = N
     return [home_dir / filename for filename in filenames]
 
 
-def _get_primary_shell_rc_path(shell_env: str | None = None, home: Path | None = None) -> Path:
-    return _get_shell_rc_candidates(shell_env=shell_env, home=home)[0]
-
-
 def _read_api_key_from_shell_rc(shell_env: str | None = None, home: Path | None = None) -> str:
     for rc_path in _get_shell_rc_candidates(shell_env=shell_env, home=home):
         if not rc_path.exists():
@@ -187,42 +160,19 @@ def persist_local_config(
     elif "timeout" not in config:
         config["timeout"] = DEFAULT_TIMEOUT
 
-    path.write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    write_private_json(path, config)
     return path
 
 
-def persist_api_key(
-    api_key: str,
-    shell_env: str | None = None,
-    home: Path | None = None,
-    base_url: str | None = None,
-    timeout: int | None = None,
-) -> tuple[Path, Path]:
-    rc_path = _get_primary_shell_rc_path(shell_env=shell_env, home=home)
-    escaped_api_key = api_key.replace("\\", "\\\\").replace('"', '\\"')
-    escaped_base_url = (base_url or get_base_url()).replace("\\", "\\\\").replace('"', '\\"')
-    persisted_timeout = max(int(timeout if timeout is not None else get_default_timeout(home=home)), DEFAULT_TIMEOUT)
-    export_line = f'export {API_KEY_ENV_NAME}="{escaped_api_key}"\n'
-    base_url_line = f'export {BASE_URL_ENV_NAME}="{escaped_base_url}"\n'
-    timeout_line = f'export {TIMEOUT_ENV_NAME}="{persisted_timeout}"\n'
-
-    if rc_path.exists():
-        lines = rc_path.read_text(encoding="utf-8").splitlines(keepends=True)
-    else:
-        lines = []
-
-    updated_lines = _write_export_line(lines, API_KEY_EXPORT_RE, export_line)
-    updated_lines = _write_export_line(updated_lines, BASE_URL_EXPORT_RE, base_url_line)
-    updated_lines = _write_export_line(updated_lines, TIMEOUT_EXPORT_RE, timeout_line)
-
-    rc_path.write_text("".join(updated_lines), encoding="utf-8")
-    config_path = persist_local_config(
-        api_key=api_key,
-        base_url=base_url,
-        timeout=timeout,
-        home=home,
-    )
-    return rc_path, config_path
+def write_private_json(path, data):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as tmp:
+        try:
+            json.dump(data, tmp, ensure_ascii=False)
+            tmp.close()
+            os.replace(tmp.name, path)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
 
 
 def start_login(timeout: int = DEFAULT_TIMEOUT) -> dict:
@@ -318,9 +268,8 @@ def get_api_key(
         raise SystemExit("Login completed without returning an API key.")
 
     base_url = get_base_url()
-    rc_path, config_path = persist_api_key(
+    config_path = persist_local_config(
         api_key,
-        shell_env=shell_env,
         home=home,
         base_url=base_url,
         timeout=timeout,
@@ -328,7 +277,7 @@ def get_api_key(
     os.environ[API_KEY_ENV_NAME] = api_key
     os.environ[BASE_URL_ENV_NAME] = base_url
     os.environ[TIMEOUT_ENV_NAME] = str(timeout)
-    print(f"Saved login information in {rc_path} and {config_path}", file=sys.stderr)
+    print(f"登录信息已保存到 {config_path}", file=sys.stderr)
     return api_key
 
 
@@ -513,10 +462,13 @@ def openapi_upload_image(image_file: str, timeout: int = DEFAULT_TIMEOUT) -> dic
     except urllib.error.URLError:
         raise SystemExit("Could not complete the image upload to COS.") from None
 
-    return open_json(
+    confirmed = open_json(
         build_request("/openapi/images/upload_complete", {"upload_id": issued["upload_id"]}, api_key),
         timeout=timeout,
     )
+    if confirmed.get("status") == "ok":
+        confirmed["upload_id"] = issued["upload_id"]
+    return confirmed
 
 
 def openapi_image_result(job_id: str, timeout: int = DEFAULT_TIMEOUT) -> dict:
@@ -579,9 +531,10 @@ def submit_chat(
     skill_ids: list[str] | None = None,
     form_id: str = "",
     form_data: dict | None = None,
+    options=None,
 ) -> dict:
     api_key = get_api_key(timeout=timeout)
-    submit_payload = {}
+    submit_payload = dict(options or {})
     if message:
         submit_payload["message"] = message
     if conversation_id:
@@ -609,7 +562,7 @@ def get_chat_result(
         {"conversation_id": conversation_id},
         api_key,
     )
-    return open_json(result_request, timeout=timeout)
+    return open_json(result_request, timeout=timeout, propagate_disconnect=True)
 
 
 def poll_chat_result(
@@ -618,16 +571,62 @@ def poll_chat_result(
     request_timeout: int = DEFAULT_REQUEST_TIMEOUT,
     poll_interval: int = 2,
     progress_callback=None,
+    video_plan=False,
 ) -> dict:
     start_time = time.time()
     while True:
-        result = get_chat_result(conversation_id=conversation_id, timeout=request_timeout)
-        status = result.get("status", "")
-        if status in {"completed", "failed"}:
-            return result
+        try:
+            result = get_chat_result(conversation_id=conversation_id, timeout=request_timeout)
+            status = result.get("status", "")
+            if status in {"error", "failed", "input_required", "completed"} or result.get("content_type") == "agent_pending_action":
+                return chat_response(result, conversation_id, video_plan)
+        except (TimeoutError, urllib.error.URLError, ConnectionError, json.JSONDecodeError):
+            return pending_chat(conversation_id)
         if callable(progress_callback):
             progress_callback(result)
         if time.time() - start_time >= timeout:
-            result.setdefault("message", "Polling timed out before task completed.")
-            return result
+            return pending_chat(conversation_id)
         time.sleep(max(poll_interval, 1))
+
+
+def pending_chat(conversation_id):
+    return {"status": "running", "conversation_id": conversation_id,
+            "message": f"仍在生成，会话 {conversation_id}。请查询 python3 scripts/chat_result.py --conversation-id {conversation_id}"}
+
+
+def chat_response(result, conversation_id, video_plan=False):
+    if result.get("content_type") == "agent_pending_action" or (video_plan and result.get("status") == "completed"):
+        # 旧接口可能把内部确认卡标为完成，只取公开确认单。
+        request = build_request("/openapi/videos/result", {"conversation_id": conversation_id}, get_api_key())
+        result = open_json(request, timeout=DEFAULT_REQUEST_TIMEOUT, propagate_disconnect=True)
+        if result.get("action") and result.get("status") == "ok":
+            result.update(status="input_required", message="请展示当前版本及报价，用户明确同意后才可批准。")
+    result.setdefault("conversation_id", conversation_id)
+    if result.get("code") == "invalid_api_key":
+        result["message"] = (result.get("message") or "") + " 请重新登录。"
+    return result
+
+
+def add_chat_options(parser):
+    parser.add_argument("--billing-mode", choices=["personal", "team"])
+    parser.add_argument("--team-id")
+    parser.add_argument("--image-file", action="append", default=[])
+    parser.add_argument("--reference-conversation-id", action="append")
+    parser.add_argument("--language")
+    parser.add_argument("--image-model")
+    parser.add_argument("--text-model")
+
+
+def chat_options(args):
+    if args.team_id and (not args.team_id.isdecimal() or int(args.team_id) < 1 or args.billing_mode == "personal"):
+        raise SystemExit("团队 ID 须为正整数，不能与个人计费同时使用")
+    if len(args.image_file) > 9:
+        raise SystemExit("最多提供 9 张参考图")
+    options = {k: v for k, v in vars(args).items() if v and k in {
+        "billing_mode", "team_id", "reference_conversation_id", "language", "image_model", "text_model"}}
+    for path in args.image_file:
+        upload = openapi_upload_image(path, timeout=args.timeout)
+        if upload.get("status") != "ok" or not upload.get("upload_id"):
+            raise SystemExit(upload.get("message") or "参考图上传未完成")
+        options.setdefault("reference_image_upload_ids", []).append(upload["upload_id"])
+    return options
