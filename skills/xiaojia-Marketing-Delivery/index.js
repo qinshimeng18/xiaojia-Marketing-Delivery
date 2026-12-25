@@ -128,7 +128,7 @@ function registerTools(ctx, client) {
       skill_ids: { type: 'array', items: { type: 'string' }, description: 'Optional Xiaojia Skill ids to preload.' },
       form_id: { type: 'string', description: 'Form id returned when Xiaojia requests structured input.' },
       form_data: { type: 'object', additionalProperties: true, description: 'Structured values for form_id.' },
-      wait_for_completion: { type: 'boolean', description: 'Wait for the final result. Defaults to true.' },
+      wait_for_completion: { type: 'boolean', description: '默认等待结果。指定模型或语言时需读完流，无法提前返回。' },
       timeout_seconds: { type: 'integer', description: 'Total polling timeout in seconds.' },
     },
     output: jsonOutput,

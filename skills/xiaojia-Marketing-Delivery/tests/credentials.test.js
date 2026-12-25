@@ -42,3 +42,12 @@ test('复用 CLI 登录且禁止跨站复用密钥', async t => {
   assert.equal(resolveApiKey({ env: {}, home }), 'shared')
   assert.equal(resolveApiKey({ env: {}, home, baseUrl: 'https://other.test' }), '')
 })
+
+test('共享配置站点不匹配时继续查找同站旧凭据', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'xiaojia-credentials-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  for (const dir of ['.xiaojia', '.codex']) await mkdir(join(home, dir))
+  await writeFile(join(home, '.xiaojia/config.json'), JSON.stringify({ api_key: 'dev', base_url: 'https://dev.test' }))
+  await writeFile(join(home, '.codex/justai-openapi-chat.json'), JSON.stringify({ api_key: 'prod' }))
+  assert.equal(resolveApiKey({ env: {}, home, baseUrl: 'https://justailab.com' }), 'prod')
+})

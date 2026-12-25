@@ -120,6 +120,12 @@ test('CLI 直接调用图片/对话/视频 API，不运行本地 Agent、不写�
     let raw = ''; for await (const chunk of req) raw += chunk
     calls.push({ path: req.url, body: JSON.parse(raw || '{}') })
     res.setHeader('Content-Type', 'application/json')
+    if (calls.at(-1).body.stream === true) {
+      res.setHeader('Content-Type', 'text/event-stream')
+      res.write('event: meta\ndata: {"conversation_id":"v1"}\n\n')
+      res.end('event: input_required\ndata: {"action_id":"a1","revision":1}\n\nevent: done\ndata: {"finish_reason":"input_required"}\n\n')
+      return
+    }
     const responses = {
       '/openapi/models': { models: { video: [{ id: 'm1' }] } },
       '/openapi/images/generate': { status: 'ok', generation_status: 'completed', picture_urls: [url] },
@@ -146,6 +152,8 @@ test('CLI 直接调用图片/对话/视频 API，不运行本地 Agent、不写�
   assert.deepEqual(calls.find(call => call.path.endsWith('chat_submit')).body, { message: 'hello', conversation_id: 'c1', project_id: ['p1'], skill_id: ['s1'] })
   const plan = await runCLI(['video', 'plan', '宣传视频', '--video-model', 'm1', '--json'], env)
   assert.equal(plan.code, 0, plan.stderr)
+  assert.equal(JSON.parse(plan.stdout).input_required.action_id, 'a1')
+  assert.equal(calls.find(call => call.body.video_plan).path, '/openapi/agent/chat_stream')
   assert.equal(calls.find(call => call.body.video_plan).body.video_model, 'm1')
   assert.equal(calls.find(call => call.body.video_plan).body.video_plan, true)
   const before = calls.length

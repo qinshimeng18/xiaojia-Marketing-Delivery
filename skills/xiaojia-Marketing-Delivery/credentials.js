@@ -34,7 +34,7 @@ function readApiKeyFromLocalConfig(env, home, baseUrl) {
     }
     if (!config || Array.isArray(config) || typeof config !== 'object') continue
     const apiKey = String(config.api_key || '').trim()
-    if (apiKey && baseUrl && String(config.base_url || 'https://justailab.com').replace(/\/+$/, '') !== baseUrl.replace(/\/+$/, '')) return ''
+    if (apiKey && baseUrl && String(config.base_url || 'https://justailab.com').replace(/\/+$/, '') !== baseUrl.replace(/\/+$/, '')) continue
     if (apiKey) return apiKey
   }
   return ''

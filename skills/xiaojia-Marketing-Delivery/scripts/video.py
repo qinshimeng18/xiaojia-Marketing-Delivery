@@ -6,7 +6,7 @@ import sys
 from http.client import IncompleteRead
 from urllib.error import HTTPError, URLError
 
-from _common import build_marketing_conversation_url, build_request, get_api_key, get_default_timeout, open_json, add_chat_options, chat_options, poll_chat_result, chat_response
+from _common import build_marketing_conversation_url, build_request, get_api_key, get_default_timeout, open_json, add_chat_options, chat_options, poll_chat_result, chat_response, needs_stream, stream_chat
 
 
 def main():
@@ -24,8 +24,9 @@ def main():
     args = parser.parse_args()
     if args.video_model and args.operation != "plan":
         parser.error("--video-model 只用于 plan")
-    if args.image_file and args.operation != "plan":
-        parser.error("--image-file 只用于 plan")
+    if args.operation != "plan" and any((args.image_file, args.language, args.text_model, args.image_model,
+                                         args.billing_mode, args.team_id, args.reference_conversation_id)):
+        parser.error("参考图、语言、模型、计费和历史引用参数仅用于 plan")
     if args.operation == "plan":
         if not args.message.strip():
             parser.error("plan 需要 --message")
@@ -35,9 +36,13 @@ def main():
         if args.conversation_id:
             payload["conversation_id"] = args.conversation_id
         payload.update(chat_options(args))
-        result = open_json(build_request("/openapi/agent/chat_submit", payload, get_api_key(timeout=args.timeout)), timeout=args.timeout)
+        key = get_api_key(timeout=args.timeout)
+        if needs_stream(payload):
+            result = stream_chat(payload, key, args.timeout)
+        else:
+            result = open_json(build_request("/openapi/agent/chat_submit", payload, key), timeout=args.timeout)
         cid = result.get("conversation_id") or args.conversation_id
-        if cid and result.get("status") in {"accepted", "running", "pending"}:
+        if not needs_stream(payload) and cid and result.get("status") in {"accepted", "running", "pending"}:
             print(f"已提交，会话 {cid}", file=sys.stderr, flush=True)
             scope = {k: result[k] for k in ("billing_mode", "team_id") if k in result}
             result = poll_chat_result(cid, timeout=args.timeout, video_plan=True)
