@@ -81,7 +81,7 @@ data: {"finish_reason":"stop"}
 | `skill_id` | string 或 string[] | 否 | `[]` | 预加载一个或多个小加内部 Skill |
 | `form_id` | string | 条件必填 | `""` | 回答 `input_required` 时传入 |
 | `form_data` | object | 否 | `{}` | 表单字段值，采用扁平的 `字段 key -> 值` 结构；非空时必须同时提供 `form_id` |
-| `reference_image_upload_ids` | string[] | 否 | `[]` | 视频方案参考图，最多 9 个当前用户已确认的上传 ID；详见 [原图直传](images-api.md#原图直传) |
+| `reference_image_upload_ids` | string[] | 否 | `[]` | 对话或视频方案参考图，最多 9 个当前用户已确认的上传 ID；详见 [原图直传](images-api.md#原图直传) |
 | `reference_conversation_id` | string 或 string[] | 否 | `[]` | 引用当前用户有权访问的历史会话 |
 | `reference_conversation_url` | string 或 string[] | 否 | `[]` | 通过小加会话 URL 引用历史会话 |
 
@@ -528,3 +528,12 @@ https://justailab.com/pages/agent/preview?conversation_id=<conversation_id>
 ## 13. 相关文档
 
 - [积分余额与消耗明细 API](credits-api.md)
+
+## 异步对话与视频确认
+
+以下均为 POST。以本节的异步调用为脚本默认流程，批准和拒绝仍用非流式请求。
+
+1. 不指定模型和语言时，`/openapi/agent/chat_submit` 提交 message，保存 conversation_id。指定 video_model、image_model、text_model 或 language 时一律使用 `/openapi/agent/chat_stream`（stream=true），收到 meta 立即记录 conversation_id，持续读到 done。此时即使要求立即返回也要消费流，以免中断制作。断流后凭 ID 查询，不重发。两种入口均可带 reference_image_upload_ids（已确认直传的 ID，最多 9 个）、reference_conversation_id。billing_mode 可选 personal 或 team，团队可传 team_id。团队空间默认扣团队积分。视频规划另传 video_plan=true，规划也可能产生费用。
+2. `/openapi/agent/chat_result` 只传 conversation_id。running 超时保留 ID 续查。error、failed 立即停止，保留 code 与 message，invalid_api_key 需重新登录。遇到 input_required 先处理确认。即使 completed，只要 content_type 为 agent_pending_action 也不可交付原始卡片。普通文本追问直接展示，非视频确认或找不到视频单时仅提供 web_url。已有 job_id 或动作、生成状态非 pending 时不得重新批准。PPT、HTML 和代码视频当前请到 web_url 操作。
+3. `/openapi/videos/result` 传 conversation_id，读取 action 的 action_id、revision、summary 和 display_estimated_credits，改价卡读取 quote_credits。缺报价只给 web_url。用户看过当前报价并明确同意后才调用 `/openapi/agent/chat_stream`，传 conversation_id、stream=false 和 pending_action。批准用 op=approve_pending_action、action_id、revision，按返回值附 price_confirmation_token。拒绝用 op=reject_pending_action 和 action_id。改版或改价重新确认。
+4. accepted、unknown、超时或断线只查 videos/result，不重发。仅 generation_status=completed 且有 video_urls 才交付。permission_denied 检查权限，creation_in_progress 查询现有任务，insufficient_credits 核对余额，member_monthly_credit_limit_exceeded 核对团队月限额。

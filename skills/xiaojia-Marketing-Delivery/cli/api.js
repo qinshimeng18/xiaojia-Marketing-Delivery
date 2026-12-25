@@ -20,7 +20,12 @@ export async function loadConfig(env = process.env, home = homedir()) {
     if (error.code !== 'ENOENT') throw error
     dedicated = false
     if (!env.JUSTAI_OPENAPI_CONFIG) {
-      try { config = JSON.parse(await readFile(join(home, '.codex/justai-openapi-chat.json'), 'utf8')) } catch (legacyError) { if (legacyError.code !== 'ENOENT') throw legacyError }
+      for (const dir of ['.codex', '.claude']) {
+        try {
+          config = JSON.parse(await readFile(join(home, dir, 'justai-openapi-chat.json'), 'utf8'))
+          break
+        } catch (legacyError) { if (legacyError.code !== 'ENOENT') throw legacyError }
+      }
     }
   }
   // CLI独立连接不受旧Skill的全局环境变量覆盖；显式CLI环境变量仍最高优先。
@@ -31,7 +36,7 @@ export async function loadConfig(env = process.env, home = homedir()) {
   const baseUrl = validateBaseUrl(env.JUSTAI_OPENAPI_BASE_URL || config.base_url || DEFAULT_BASE_URL)
   if (config.api_key && !env.JUSTAI_OPENAPI_API_KEY && baseUrl !== validateBaseUrl(config.base_url || DEFAULT_BASE_URL)) throw new Error('API 地址与已保存凭证不匹配，请针对新地址重新登录或显式设置 API Key')
   // 不把默认站点的旧凭证自动发送给自定义服务器。
-  const apiKey = env.JUSTAI_OPENAPI_API_KEY || config.api_key || (baseUrl === DEFAULT_BASE_URL ? resolveApiKey({ env, home }) : '')
+  const apiKey = env.JUSTAI_OPENAPI_API_KEY || config.api_key || (baseUrl === DEFAULT_BASE_URL ? resolveApiKey({ env, home, baseUrl }) : '')
   return { path, baseUrl, apiKey }
 }
 

@@ -36,9 +36,10 @@ class VideoApprovalTests(unittest.TestCase):
 class PlanTests(unittest.TestCase):
     def test_model(self):
         with patch('sys.argv', ['video.py', 'plan', '--message', '实拍', '--video-model', 'm1']), \
-                patch('video.get_api_key', return_value='test'), patch('video.open_json', return_value={}) as call, \
+                patch('video.get_api_key', return_value='test'), patch('urllib.request.urlopen', return_value=io.BytesIO(b'event: meta\ndata: {"conversation_id":"c"}\n\n')) as call, \
                 contextlib.redirect_stdout(io.StringIO()):
             video.main()
+            self.assertTrue(call.call_args.args[0].full_url.endswith('/chat_stream'))
             self.assertEqual(json.loads(call.call_args.args[0].data)['video_model'], 'm1')
 
     def test_models(self):

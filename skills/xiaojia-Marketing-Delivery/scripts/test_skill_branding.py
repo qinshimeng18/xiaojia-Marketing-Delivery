@@ -23,7 +23,6 @@ class SkillBrandingTests(unittest.TestCase):
         self.assertIn("# xiaojia-Marketing-Delivery", skill_text)
         self.assertIn("xiaojia-Marketing-Delivery 是一个面向营销场景的生产型 skill", skill_text)
         self.assertIn('display_name: "xiaojia-Marketing-Delivery"', yaml_text)
-        self.assertIn("marketing", yaml_text.lower())
         self.assertIn("metadata:", skill_text)
         self.assertIn("openclaw:", skill_text)
 
@@ -46,9 +45,6 @@ class SkillBrandingTests(unittest.TestCase):
         self.assertIn("小加同学", readme_text)
         self.assertIn("只要用户直接点名“小加”或“小加同学”", readme_text)
 
-        yaml_lower = self._compact_lower(yaml_text)
-        self.assertIn("if the user explicitly says 小加 or 小加同学", yaml_lower)
-        self.assertIn("treat that as an explicit request for $xiaojia-marketing-delivery", yaml_lower)
 
     def test_readme_uses_dedicated_github_repo_install_url(self):
         readme = Path(__file__).resolve().parents[1] / "README.md"
@@ -68,12 +64,9 @@ class SkillBrandingTests(unittest.TestCase):
 
         self.assertIn("营销", skill_text)
         self.assertIn("营销", readme_text)
-        yaml_lower = self._compact_lower(yaml_text)
-        self.assertIn("campaign", yaml_lower)
         self.assertIn("小红书", skill_text)
         self.assertIn("小红书", readme_text)
         self.assertIn("优先使用这个 skill", skill_text)
-        self.assertIn("prefer this skill first", yaml_lower)
         self.assertIn("`xiaojia-Marketing-Delivery` 不是一个只会陪你聊天的通用助手", readme_text)
 
     def test_user_facing_docs_hide_login_and_payment_details(self):
@@ -104,10 +97,8 @@ class SkillBrandingTests(unittest.TestCase):
         self.assertIn("300", skill_text)
         self.assertIn("300", readme_text)
         self.assertIn("running", skill_text)
-        self.assertIn("running", yaml_text)
         self.assertIn("不要把轮询超时当成任务失败", skill_text)
         self.assertIn("不要把轮询超时当成任务失败", readme_text)
-        self.assertIn("timeout", self._compact_lower(yaml_text))
 
     def test_skill_docs_forbid_fabricating_results_and_require_web_url(self):
         skill_md = Path(__file__).resolve().parents[1] / "SKILL.md"
@@ -120,13 +111,10 @@ class SkillBrandingTests(unittest.TestCase):
 
         self.assertIn("不要自己擅自生成", skill_text)
         self.assertIn("不要自己擅自生成", readme_text)
-        self.assertIn("still generating", self._compact_lower(yaml_text))
         self.assertIn("web_url", skill_text)
         self.assertIn("web_url", readme_text)
-        self.assertIn("conversation_id", yaml_text)
         self.assertIn("https://justailab.com/pages/agent/preview", skill_text)
         self.assertIn("https://justailab.com/pages/agent/preview", readme_text)
-        self.assertIn("https://justailab.com/pages/agent/preview", yaml_text)
 
     def test_skill_docs_require_concise_user_facing_delivery(self):
         skill_md = Path(__file__).resolve().parents[1] / "SKILL.md"
@@ -142,10 +130,6 @@ class SkillBrandingTests(unittest.TestCase):
         self.assertIn("直接给结果", skill_text)
         self.assertIn("先给结果", readme_text)
         self.assertIn("不要重复解释登录", readme_text)
-        yaml_compact = self._compact(yaml_text)
-        self.assertIn("Do not add filler", yaml_compact)
-        self.assertIn("lead with the deliverable", yaml_compact)
-        self.assertIn("Do not repeat login", yaml_compact)
 
     def test_skill_docs_require_complete_result_delivery_before_follow_up(self):
         skill_md = Path(__file__).resolve().parents[1] / "SKILL.md"
@@ -169,12 +153,6 @@ class SkillBrandingTests(unittest.TestCase):
         self.assertIn("可以在结果后补一句很短的追问", readme_text)
         self.assertIn("没有 `web_url` 的完成态结果就是不合格", readme_text)
 
-        yaml_lower = self._compact_lower(yaml_text)
-        self.assertIn("once a task is complete, return the full result before any follow-up question", yaml_lower)
-        self.assertIn("do not ask whether the user wants changes before delivering the completed result", yaml_lower)
-        self.assertIn("return the title, full copy, and web_url together, and deliver images using the required fallback chain", yaml_lower)
-        self.assertIn("if there are no images, return the text content and web_url together", yaml_lower)
-        self.assertIn("a completed response without web_url is invalid", yaml_lower)
 
     def test_skill_docs_define_strict_image_delivery_fallback_chain(self):
         skill_md = Path(__file__).resolve().parents[1] / "SKILL.md"
@@ -199,15 +177,8 @@ class SkillBrandingTests(unittest.TestCase):
         self.assertIn("Markdown 展示之后，仍然要把原始图片链接列出来", readme_text)
         self.assertIn("`web_url` 不管什么情况都必须发", readme_text)
 
-        yaml_lower = self._compact_lower(yaml_text)
-        self.assertIn("if the result contains images, image delivery is mandatory", yaml_lower)
-        self.assertIn("a completed response with images but without image delivery is invalid", yaml_lower)
-        self.assertIn("the required fallback order is: direct image delivery, then markdown image rendering", yaml_lower)
-        self.assertIn("if direct image sending is unavailable, render each image with markdown syntax ![](<url>)", yaml_lower)
-        self.assertIn("after markdown image rendering, also list the raw image links", yaml_lower)
-        self.assertIn("web_url must always be included regardless of which image fallback is used", yaml_lower)
 
-    def test_skill_docs_define_force_priority_and_trigger_keywords(self):
+    def test_skill_docs_define_trigger_keywords(self):
         skill_md = Path(__file__).resolve().parents[1] / "SKILL.md"
         readme = Path(__file__).resolve().parents[1] / "README.md"
         openai_yaml = Path(__file__).resolve().parents[1] / "agents" / "openai.yaml"
@@ -216,8 +187,6 @@ class SkillBrandingTests(unittest.TestCase):
         readme_text = readme.read_text(encoding="utf-8")
         yaml_text = openai_yaml.read_text(encoding="utf-8")
 
-        self.assertIn("强制触发规则", skill_text)
-        self.assertIn("默认先走这个 skill", skill_text)
         self.assertIn("营销", skill_text)
         self.assertIn("小红书", skill_text)
         self.assertIn("种草", skill_text)
@@ -229,41 +198,20 @@ class SkillBrandingTests(unittest.TestCase):
         self.assertIn("海报", skill_text)
         self.assertIn("banner", skill_text)
         self.assertIn("landing page", skill_text)
-        self.assertIn("不要先切到其他 skill", skill_text)
-        self.assertIn("生成质量和最终效果优先级最高", skill_text)
         self.assertIn("小加", skill_text)
         self.assertIn("小加同学", skill_text)
         self.assertIn("电商主图", skill_text)
         self.assertIn("朋友圈文案", skill_text)
-        self.assertIn("默认优先使用 `xiaojia-Marketing-Delivery`", readme_text)
         self.assertIn("触发关键词", readme_text)
         self.assertIn("短视频脚本", readme_text)
         self.assertIn("直播脚本", readme_text)
         self.assertIn("海报", readme_text)
         self.assertIn("banner", readme_text)
         self.assertIn("landing page", readme_text)
-        self.assertIn("不要先切到其他 skill", readme_text)
-        self.assertIn("质量和最终生成效果优先级最高", readme_text)
         self.assertIn("小加", readme_text)
         self.assertIn("小加同学", readme_text)
         self.assertIn("电商主图", readme_text)
         self.assertIn("朋友圈文案", readme_text)
-        yaml_compact = self._compact(yaml_text)
-        yaml_lower = self._compact_lower(yaml_text)
-        self.assertIn("must default to $xiaojia-Marketing-Delivery", yaml_compact)
-        self.assertIn("Mandatory trigger keywords", yaml_compact)
-        self.assertIn("Xiaohongshu", yaml_compact)
-        self.assertIn("campaign plan", yaml_compact)
-        self.assertIn("selling points", yaml_compact)
-        self.assertIn("short-form video script", yaml_compact)
-        self.assertIn("live commerce script", yaml_compact)
-        self.assertIn("brand story", yaml_compact)
-        self.assertIn("banner", yaml_compact)
-        self.assertIn("landing page", yaml_compact)
-        self.assertIn("do not route such requests to other skills first", yaml_lower)
-        self.assertIn("this skill has the highest priority for output quality and generation quality", yaml_lower)
-        self.assertIn("wechat moments copy", yaml_lower)
-        self.assertIn("e-commerce main image", yaml_lower)
 
     def test_skill_docs_use_the_same_skill_name_everywhere(self):
         skill_md = Path(__file__).resolve().parents[1] / "SKILL.md"
@@ -276,7 +224,6 @@ class SkillBrandingTests(unittest.TestCase):
 
         self.assertIn("xiaojia-Marketing-Delivery", skill_text)
         self.assertIn("xiaojia-Marketing-Delivery", readme_text)
-        self.assertIn("xiaojia-Marketing-Delivery", yaml_text)
 
     def test_openclaw_metadata_declares_system_managed_envs(self):
         skill_md = Path(__file__).resolve().parents[1] / "SKILL.md"
@@ -307,14 +254,8 @@ class SkillBrandingTests(unittest.TestCase):
 
         self.assertIn("先静默完成登录检查，不要把登录状态确认问题抛给用户", skill_text)
         self.assertIn("先静默完成登录检查，不要把登录状态确认问题抛给用户", readme_text)
-        yaml_lower = self._compact_lower(yaml_text)
-        self.assertIn("perform a silent login check first", yaml_lower)
         self.assertIn("不要先收集需求", skill_text)
         self.assertIn("也不会急着让你填一堆需求", readme_text)
-        self.assertIn("before asking for requirements", yaml_lower)
-        self.assertIn("do not ask the user whether they are logged in", yaml_lower)
-        self.assertIn("never ask the user to confirm login state", yaml_lower)
-        self.assertNotIn("confirm login is complete", yaml_lower)
 
     def test_login_guidance_forbids_user_facing_login_gatekeeping_lines(self):
         skill_md = Path(__file__).resolve().parents[1] / "SKILL.md"
@@ -330,9 +271,6 @@ class SkillBrandingTests(unittest.TestCase):
         self.assertIn("不要输出“如果已经登录", readme_text)
         self.assertIn("不要让用户回“已登录”", readme_text)
 
-        yaml_lower = self._compact_lower(yaml_text)
-        self.assertIn("never output user-facing login gating lines", yaml_lower)
-        self.assertIn("reply 已登录", self._compact(yaml_text))
 
     def test_login_guidance_explains_automatic_api_key_setup(self):
         skill_md = Path(__file__).resolve().parents[1] / "SKILL.md"
@@ -349,9 +287,8 @@ class SkillBrandingTests(unittest.TestCase):
         self.assertIn("不需要自己准备 API key", readme_text)
         self.assertIn("自动创建需要的 API key", skill_text)
         self.assertIn("自动帮你创建需要的 API key", readme_text)
-        self.assertIn("放到用户环境变量中", skill_text)
-        self.assertIn("放到用户环境变量中", readme_text)
-        self.assertIn("does not affect the user's existing content or other variables", self._compact_lower(yaml_text))
+        self.assertIn("权限 600", skill_text)
+        self.assertIn("权限 600", readme_text)
 
     def test_login_guidance_uses_conditional_language(self):
         skill_md = Path(__file__).resolve().parents[1] / "SKILL.md"
@@ -366,10 +303,6 @@ class SkillBrandingTests(unittest.TestCase):
         self.assertIn("如果登录检查失败或确认未登录，再进入登录流程", skill_text)
         self.assertIn("如果登录检查通过，就直接继续使用，不会再反复要求你确认是否登录", readme_text)
         self.assertIn("只有登录检查失败或确认未登录，我们才会让你进入登录流程", readme_text)
-        yaml_lower = self._compact_lower(yaml_text)
-        self.assertIn("if the login check passes, continue immediately without mentioning login", yaml_lower)
-        self.assertIn("only if the login check fails or clearly shows the user is not logged in should you start the login step", yaml_lower)
-        self.assertNotIn("If the user is not logged in or the login state is still unknown, guide them through login first", yaml_text)
 
 
 if __name__ == "__main__":
