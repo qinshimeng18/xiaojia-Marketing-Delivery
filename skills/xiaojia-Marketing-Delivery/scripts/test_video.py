@@ -31,3 +31,12 @@ class VideoApprovalTests(unittest.TestCase):
     def test_http_rejection_not_hidden(self):
         with self.assertRaises(HTTPError):
             self.run_approve(error=HTTPError('https://example.org', 403, 'forbidden', {}, None))
+
+
+class PlanTests(unittest.TestCase):
+    def test_model(self):
+        with patch('sys.argv', ['video.py', 'plan', '--message', '实拍', '--video-model', 'm1']), \
+                patch('video.get_api_key', return_value='test'), patch('video.open_json', return_value={}) as call, \
+                contextlib.redirect_stdout(io.StringIO()):
+            video.main()
+            self.assertEqual(json.loads(call.call_args.args[0].data)['video_model'], 'm1')

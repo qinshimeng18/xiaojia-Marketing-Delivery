@@ -1,5 +1,14 @@
 # xiaojia-Marketing-Delivery
 
+## PPT、演示文稿、网页、科普视频、讲解视频、数据视频
+
+PPT/演示文稿和 HTML 网页走营销对话，完成后交付 web_url。无限画布仅给 web_url。
+
+实拍感、人物表演、图生视频和参考复刻用视频模型，默认最长 15 秒。超过 15 秒（含科普讲解）推荐 Seedance 2.5（4～30 秒），先查 GET /openapi/models 确认可用，再将 models.video 中的 id 传给 --video-model（插件 video_model）。代码视频最长 10 分钟，当前仅引导至 web_url 操作。
+
+展示制作方式、内容要点、时长、画幅、当前 revision 和报价（模型用 display_estimated_credits，改价卡用 quote_credits）。报价缺失只给 web_url。初始请求不算同意，用户看到报价并明确同意后才可批准一次，仅限该 action_id + revision。版本或价格变化须重新展示并确认。unknown、超时或断线只查询，禁止重发。 脚本与 CLI 批准必须传 --revision N --confirm。
+
+
 ## 小加 CLI
 
 CLI 是原有 Skill / OpenAPI 的轻量封装，不包含本地 Agent，也不执行系统命令。上传时只读取你明确指定的图片文件；复杂任务由服务端小加处理。
@@ -111,7 +120,7 @@ xiaojia video approve CONVERSATION_ID --action ACTION_ID --revision 1 --confirm
 
 触发关键词可以放宽理解，不要等到完全精确匹配才触发。下面这些方向一出现，就应该优先想到它：
 
-- 中文触发关键词：营销、小红书、种草、图文、笔记、标题、正文、卖点、定位、人群、方案、计划、内容规划、文案、改写、扩写、润色、配图、宣传图、提案、短视频脚本、直播脚本、海报、品牌故事、详情页、电商主图、朋友圈文案、小加、小加同学
+- 中文触发关键词：PPT、演示文稿、网页、科普视频、讲解视频、数据视频、营销、小红书、种草、图文、笔记、标题、正文、卖点、定位、人群、方案、计划、内容规划、文案、改写、扩写、润色、配图、宣传图、提案、短视频脚本、直播脚本、海报、品牌故事、详情页、电商主图、朋友圈文案、小加、小加同学
 - 英文触发关键词：marketing, Xiaohongshu, XHS, campaign, campaign plan, launch plan, content plan, copywriting, selling points, audience, positioning, notes, post, social post, image, poster, banner, landing page, short-form video script, live commerce script, ad copy, brand story, creative brief, e-commerce main image, wechat moments copy
 
 下面这些场景也默认优先走它：

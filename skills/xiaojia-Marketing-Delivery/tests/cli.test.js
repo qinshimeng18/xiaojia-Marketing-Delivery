@@ -141,8 +141,9 @@ test('CLI 直接调用图片/对话/视频 API，不运行本地 Agent、不写�
   assert.equal(chat.code, 0, chat.stderr)
   assert.match(chat.stdout, /服务端结果/)
   assert.deepEqual(calls.find(call => call.path.endsWith('chat_submit')).body, { message: 'hello', conversation_id: 'c1', project_id: ['p1'], skill_id: ['s1'] })
-  const plan = await runCLI(['video', 'plan', '宣传视频', '--json'], env)
+  const plan = await runCLI(['video', 'plan', '宣传视频', '--video-model', 'm1', '--json'], env)
   assert.equal(plan.code, 0, plan.stderr)
+  assert.equal(calls.find(call => call.path.endsWith('chat_stream')).body.video_model, 'm1')
   assert.equal(calls.find(call => call.path.endsWith('chat_stream')).body.video_plan, true)
   const before = calls.length
   assert.equal((await runCLI(['video', 'approve', 'v1', '--action', 'a1', '--json'], env)).code, 1)
@@ -211,4 +212,11 @@ test('已提交与结果未知均提示查询，不提示重新批准', () => {
     assert.match(output, /xiaojia video result/)
     assert.doesNotMatch(output, /video approve/)
   }
+})
+
+test('缺报价只提供网页，零积分仍是有效报价', () => {
+  const result = { conversation_id: 'c', web_url: 'https://example.org', action: { action_id: 'a', revision: 2 } }
+  assert.equal(humanResult(result, ''), result.web_url)
+  result.action.display_estimated_credits = 0
+  assert.match(humanResult(result, ''), /--revision 2 --confirm/)
 })

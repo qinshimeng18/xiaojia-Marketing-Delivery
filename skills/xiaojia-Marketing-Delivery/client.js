@@ -204,6 +204,7 @@ export class XiaojiaClient {
     formData,
     waitForCompletion = true,
     videoPlan = false,
+    videoModel,
     timeoutMs = this.taskTimeoutMs,
     signal,
   } = {}) {
@@ -214,7 +215,10 @@ export class XiaojiaClient {
       throw new Error('form_data must be an object.')
     }
     const payload = {}
-    if (videoPlan) payload.video_plan = true
+    if (videoPlan) {
+      payload.video_plan = true
+      if (videoModel?.trim()) payload.video_model = videoModel.trim()
+    }
     if (String(message).trim()) payload.message = String(message)
     if (String(conversationId).trim()) payload.conversation_id = String(conversationId).trim()
     if (projectIds.length) payload.project_id = projectIds.filter(Boolean)
@@ -270,7 +274,8 @@ export class XiaojiaClient {
     const pending_action = { op: 'approve_pending_action', action_id: actionId, revision }
     if (priceConfirmationToken) pending_action.price_confirmation_token = priceConfirmationToken
     try {
-      return await this.request('/openapi/agent/chat_stream', { conversation_id: conversationId, pending_action, stream: false }, { signal, timeoutMs: 150_000 })
+      const result = await this.request('/openapi/agent/chat_stream', { conversation_id: conversationId, pending_action, stream: false }, { signal, timeoutMs: 150_000 })
+      return this.withConversationUrl(result, conversationId)
     } catch (error) {
       if (error.name !== 'AbortError' && !(error instanceof TypeError)) throw error
       return {
