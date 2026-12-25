@@ -3,17 +3,28 @@ import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
 import { open, unlink } from 'node:fs/promises'
 
-export function mediaUrl(raw) {
+function httpsUrl(raw) {
   if (typeof raw !== 'string' || /[\x00-\x20\x7f-\x9f]/.test(raw)) return null
   try {
     const url = new URL(raw)
     if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')) return null
-    return /\.(png|jpe?g|webp|gif|mp4|webm)$/i.test(url.pathname) ? url.href : null
+    return url.href
   } catch { return null }
+}
+
+export function mediaUrl(raw) {
+  const url = httpsUrl(raw)
+  return url && /\.(png|jpe?g|webp|gif|mp4|webm)$/i.test(new URL(url).pathname) ? url : null
 }
 
 export function collectArtifacts(value) {
   const found = new Map()
+  const addFile = (raw, name) => {
+    const url = httpsUrl(raw)
+    if (!url || found.size >= 24) return
+    const filename = String(name || 'file').split(/[\\/]/).pop().replace(/[\x00-\x1f\x7f-\x9f]/g, '').slice(0, 72)
+    found.set(url, { type: 'file', name: filename || 'file', url })
+  }
   const visit = (item, depth = 0) => {
     if (depth > 12 || found.size >= 24) return
     if (typeof item === 'string') {
@@ -22,9 +33,19 @@ export function collectArtifacts(value) {
     } else if (Array.isArray(item)) item.forEach(child => visit(child, depth + 1))
     else if (item && typeof item === 'object') {
       if (item.error || item.denied || item.uncertain || ['failed', 'error'].includes(item.status) || item.generation_status === 'failed') return
+      if (item.pptx_url) addFile(item.pptx_url, 'presentation.pptx')
+      if (Array.isArray(item.files)) {
+        for (const file of item.files) addFile(file?.url, file?.name)
+      }
+      if (Array.isArray(item.video_urls)) {
+        for (const raw of item.video_urls) {
+          const url = httpsUrl(raw)
+          if (url && found.size < 24) found.set(url, { type: 'video', url })
+        }
+      }
       // 只提取媒体结果字段，不把提示词、模型回答或任意文件内容当成图片。
       for (const [key, child] of Object.entries(item)) {
-        if (['url', 'image_url', 'image_urls', 'picture_urls', 'images', 'urls', 'video_urls', 'thumbnail_urls', 'artifacts', 'data', 'result', 'video'].includes(key)) visit(child, depth + 1)
+        if (['url', 'image_url', 'image_urls', 'picture_urls', 'images', 'urls', 'thumbnail_urls', 'artifacts', 'data', 'result', 'video'].includes(key)) visit(child, depth + 1)
       }
     }
   }

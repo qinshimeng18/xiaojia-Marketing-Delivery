@@ -151,8 +151,8 @@ test('CLI 直接调用图片/对话/视频 API，不运行本地 Agent、不写�
   assert.deepEqual(calls.at(-1).body, { conversation_id: 'c', job_id: 'j' })
   const plan = await runCLI(['video', 'plan', '宣传视频', '--video-model', 'm1', '--json'], env)
   assert.equal(plan.code, 0, plan.stderr)
-  assert.equal(calls.find(call => call.path.endsWith('chat_stream')).body.video_model, 'm1')
-  assert.equal(calls.find(call => call.path.endsWith('chat_stream')).body.video_plan, true)
+  assert.equal(calls.find(call => call.body.video_plan).body.video_model, 'm1')
+  assert.equal(calls.find(call => call.body.video_plan).body.video_plan, true)
   const before = calls.length
   assert.equal((await runCLI(['video', 'approve', 'v1', '--action', 'a1', '--json'], env)).code, 1)
   assert.equal(calls.length, before)
@@ -267,4 +267,22 @@ test('异常报价和非待批状态均不提供批准命令', () => {
   for (const state of [{ submission_status: 'unknown' }, { generation_status: 'running' }, { generation_status: 'failed' }]) {
     assert.doesNotMatch(humanResult({ ...result, ...state }, ''), /approve/)
   }
+})
+
+test('导出 PPTX 和代码视频附带文件可下载，签名链接不依赖后缀', () => {
+  const pptx_url = 'https://example.org/export?sig=1'
+  const files = [{ name: '数据.csv', url: 'https://example.org/dl?sig=2' }, { name: '无效', url: 'file:///etc/passwd' }]
+  assert.deepEqual(collectArtifacts({ pptx_url, files }), [
+    { type: 'file', name: 'presentation.pptx', url: pptx_url },
+    { type: 'file', name: '数据.csv', url: files[0].url },
+  ])
+  assert.match(humanResult({ engine: 'code', generation_status: 'completed', files }, ''), /5 分钟/)
+})
+
+test('暂停只显示问题和消息', () => {
+  const waiting_for_input = { questions: ['请选择画幅'], message: '确认后继续', internal: '内部字段' }
+  const text = humanResult({ engine: 'code', generation_status: 'paused', waiting_for_input }, '')
+  assert.match(text, /请选择画幅/)
+  assert.match(text, /确认后继续/)
+  assert.doesNotMatch(text, /内部字段|questions/)
 })

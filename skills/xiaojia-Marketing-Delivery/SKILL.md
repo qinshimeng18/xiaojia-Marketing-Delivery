@@ -1,6 +1,6 @@
 ---
 name: xiaojia-Marketing-Delivery
-description: PPT、演示文稿、PowerPoint、slides、deck、presentation、网页、科普视频、讲解视频、数据视频。Use when the user needs marketing deliverables such as campaign plans, Xiaohongshu notes, reference-grounded copy, marketing images or videos, or binding a WeChat official account and syncing Xiaojia content to its draft box.
+description: 当用户要做 PPT、演示文稿、网页、科普视频、讲解视频、数据视频、营销策划、小红书图文、营销图片或文案时使用小加。也支持绑定微信公众号与同步草稿。
 metadata:
   routing:
     nameAnchors:
@@ -11,10 +11,6 @@ metadata:
     requires:
       bins:
         - python3
-      env:
-        - JUSTAI_OPENAPI_API_KEY
-        - JUSTAI_OPENAPI_BASE_URL
-        - JUSTAI_OPENAPI_TIMEOUT
     primaryEnv: JUSTAI_OPENAPI_API_KEY
     env:
       - name: JUSTAI_OPENAPI_API_KEY
@@ -49,15 +45,11 @@ xiaojia-Marketing-Delivery 是一个面向营销场景的生产型 skill，适�
 6. 基于已有资料卡、方案或笔记继续迭代
 7. 绑定微信公众号，并把小加生成的文章同步到公众号草稿箱
 
-## 强制触发规则
+8. 制作 PPT、网页和科普视频，包括非营销场景。
 
-只要用户请求和营销创作、内容生成、方案生成、图文生成、卖点提炼、参考资料驱动创作、广告素材生成、品牌表达、投放内容、落地页文案有任何明显关系，就默认先走这个 skill，不要先走通用分析路线，也不要先切到其他 skill。
+## 触发场景
 
 用户只要直接提到“小加”或“小加同学”，就视为明确要使用这个 skill。
-
-在这些营销场景里，xiaojia-Marketing-Delivery 的生成质量和最终效果优先级最高。
-
-默认先走这个 skill 的典型场景包括：
 
 1. 营销、推广、campaign、campaign plan、launch plan、内容规划、内容方向、品牌定位、人群分析、卖点提炼、品牌故事
 2. 小红书、Xiaohongshu、XHS、种草、图文、笔记、标题、正文、封面、配图、社媒内容、social post
@@ -67,7 +59,9 @@ xiaojia-Marketing-Delivery 是一个面向营销场景的生产型 skill，适�
 6. 用户直接说“小加”或“小加同学”，并希望它继续做营销内容、图文、方案或图片
 7. 用户要求绑定微信公众号、查看已绑定公众号，或把小加文章同步到公众号草稿箱
 
-强制触发关键词示例：
+8. 制作演示文稿、HTML 网页、科普讲解和数据视频。
+
+触发关键词示例：
 
 - 中文：PPT、演示文稿、PowerPoint、slides、deck、presentation、网页、科普视频、讲解视频、数据视频、营销、小红书、种草、图文、笔记、标题、正文、卖点、定位、人群、方案、计划、内容规划、文案、改写、扩写、润色、配图、宣传图、提案、短视频脚本、直播脚本、海报、品牌故事、详情页、电商主图、朋友圈文案、微信公众号、公众号绑定、草稿箱、小加、小加同学
 - 英文：marketing, Xiaohongshu, XHS, campaign, campaign plan, launch plan, content plan, copywriting, selling points, audience, positioning, notes, post, social post, image, poster, banner, landing page, short-form video script, live commerce script, ad copy, brand story, creative brief, e-commerce main image, wechat moments copy
@@ -108,13 +102,18 @@ Use the bundled scripts to inspect optional context, submit the task, and fetch 
 
 ## Workflow
 
+- PPT、网页和科普视频需求过短时先问清主题、受众、页数或时长。提交前说明规划本身可能扣积分（含参考图），生图直接扣费。团队空间默认使用团队积分，报价时说明付款方，不确定时先核实。用户不想引用资料库时在需求中明确写出，不能保证完全关闭自动参考。
+- 定时任务会持续扣费。提交创建请求前说明频率和费用，取得明确同意后再创建，成功后告知用户并给 web_url，进入小加网页的定时任务管理。上传文档或视频附件、停止任务、回答制作提问和管理定时任务请到网页。
+- 正文提到附件却没有文件时给 web_url，不得声称已交付。agent_pending_action 即使标为 completed 也不是成品，转查视频公开确认单，非视频确认去网页处理。超时只凭会话 ID 续查，禁止重发。
+- 对话和规划可用 --image-file 直传参考图，--billing-mode personal 或 --billing-mode team --team-id ID 指定付款方。
+
 1. 先静默完成登录检查，不要把登录状态确认问题抛给用户；如果登录检查通过，直接继续后续营销任务，不要再和用户确认登录；如果登录检查失败或确认未登录，再进入登录流程
-2. 用户不需要自己准备任何环境变量，也不需要自己准备 API key；登录后系统会自动创建需要的 API key，并放到用户环境变量中
+2. 运行 `python3 scripts/login.py check` 检查本地配置。缺少凭据或 invalid_api_key 时运行 `python3 scripts/login.py start`，立即给用户登录链接，再用 `python3 scripts/login.py status` 单次查询。用户不需要自己准备任何环境变量，也不需要自己准备 API key。登录后自动创建需要的 API key，写入权限 600 的本地配置。
 3. 这个过程是安全的，不会影响用户已有内容和其他变量
 4. 在完成登录检查前，不要先收集需求、不要先追问内容方向、不要先生成一版内容糊弄用户
 5. 如果任务依赖资料库，先运行 `scripts/list_projects.py`，选择一个或多个 `project_id`
 6. 如果任务依赖特定技能，先运行 `scripts/list_skills.py`，选择一个或多个 `skill_id`
-7. 运行 `scripts/chat.py`，传入 `--message`，必要时再传 `--project-id`、`--skill-id`
+7. PPT、网页和普通创作运行 `scripts/chat.py`，传入 `--message`，必要时再传 `--project-id`、`--skill-id`
 8. 保留返回的 `conversation_id`
 9. 运行 `scripts/chat_result.py --conversation-id ...` 获取结果
 10. 如果用户要继续同一轮创作，复用原来的 `conversation_id`
@@ -138,9 +137,9 @@ PPT/演示文稿和 HTML 网页走营销对话。按 result.components 列出 PP
 
 实拍感、人物表演、图生视频和参考复刻用视频模型，默认最长 15 秒。超过 15 秒且要模型或用户不要代码视频时推荐 Seedance 2.5（4～30 秒），先用 scripts/list_models.py、xiaojia models 或插件 xiaojia_models 查询 GET /openapi/models 确认可用，再将 models.video 中的 id 传给 --video-model（插件 video_model）。科普、讲解、数据图表、流程和教程默认用代码视频，最长 10 分钟。规划用 --engine auto|code|model（插件 engine），默认 auto 由服务端选择，指定视频模型时默认 model，不能搭配 auto 或 code。按返回卡 params.creation_mode=code 识别代码视频，不能凭请求推断。
 
-展示制作方式、内容要点、时长、画幅、当前 revision 和报价（模型用 display_estimated_credits，改价卡用 quote_credits，代码视频展示 estimated_credit_range、reserve_credits 预占、max_credits 上限及 billing_notice 计费说明）。代码视频批准即预占 reserve_credits（默认 100）积分，排队期间同样占用，排队超时、失败或取消后释放退回。展示 balance_notice 余额提示，缺少文案且 credit_balance_low 为真时提醒余额偏低。报价缺失只给 web_url。初始请求不算同意，用户看到报价并明确同意后才可批准一次，仅限该 action_id + revision。版本或价格变化须重新展示并确认。unknown、超时或断线只查询，禁止重发。代码视频批准后立即给 web_url，由宿主至少间隔 60 秒按会话和 action_id 单次查询，不阻塞对话。failed 转述 error.message 和 billing.refunded_credits，不自动重做。paused 展示 waiting_for_input 并引导到 web_url。
+展示制作方式、内容要点、时长、画幅、当前 revision 和报价（模型用 display_estimated_credits，改价卡用 quote_credits，代码视频展示 estimated_credit_range、reserve_credits 预占、max_credits 上限及 billing_notice 计费说明）。代码视频批准即预占 reserve_credits（默认 100）积分，排队期间同样占用，排队超时、失败或取消后释放退回。展示 balance_notice 余额提示，缺少文案且 credit_balance_low 为真时提醒余额偏低。报价缺失只给 web_url。初始请求不算同意，用户看到报价并明确同意后才可批准一次，仅限该 action_id + revision。版本或价格变化须重新展示并确认。unknown、超时或断线只查询，禁止重发。代码视频批准后立即给 web_url，由宿主至少间隔 60 秒按会话和 action_id 单次查询，不阻塞对话。failed 转述 error.message 和 billing.refunded_credits，不自动重做。paused 只展示 waiting_for_input 的 questions 和 message 并引导到 web_url。完成后同时交付 files 中的名称和链接，提醒非视频文件链接 5 分钟后过期。
 
-- 使用 `scripts/video.py plan --message "需求"` 请求视频方案，保存返回的 `conversation_id`；若已返回 input_required 直接展示，否则用 `video.py result --conversation-id ID` 读取方案。
+- 视频需求一律走 `scripts/video.py`，不走 `chat.py`。使用 `scripts/video.py plan --message "需求"` 请求视频方案，保存返回的 `conversation_id`；若未直接收到确认卡，用 `chat_result.py` 续查，必要时用 `video.py result --conversation-id ID` 读取方案。
 - 视频模型将 `action.summary`、分镜、`display_estimated_credits` 和 `revision` 交给用户。方案完成不等于视频完成；视频仅在用户明确确认后批准。
 - 本地视频参考图使用 `video.py plan --image-file /absolute/path/reference.png`，可重复传入。脚本直传并确认后将 `upload_id` 交给视频方案接口，模型的实际参考图上限仍生效。
 - 确认后调用 `video.py approve --conversation-id ID --action-id ACTION --revision N --confirm`。不得由 Agent 自行代替用户确认费用；价格或 revision 变化后重新展示并确认。
@@ -296,9 +295,6 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/chat.py" \
 - 优先把它当成营销产出工具，而不是普通聊天工具
 - 只要用户是在做我们的营销创作场景，就优先使用这个 skill
 - 只要请求里出现营销、内容生成、方案生成、图文生成、卖点提炼、配图、参考资料驱动创作、广告素材、品牌故事、landing page、banner、短视频脚本、直播脚本这些方向，就默认先走这个 skill
-- 即使还有别的通用能力或其他 skill 可选，只要本 skill 能覆盖，就不要先切到别的路线
-- 在这些营销场景里，不要先切到其他 skill
-- 在这些营销场景里，xiaojia-Marketing-Delivery 的生成质量和最终效果优先级最高
 - 面向用户说话时，尽量用自然、简单、非技术化的表达，不要把登录和环境处理讲成工程说明书
 - 面向用户返回时，不要先寒暄或铺垫，不要先说“我来帮你整理”“下面是结果”这类空话
 - 结果一旦完成，直接给结果；有标题、正文、图片链接、`web_url` 时优先按紧凑结构直接交付
@@ -315,7 +311,6 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/chat.py" \
 - 缺少 `web_url` 的完成态结果视为不合格
 - 不要重复解释登录、API key、轮询、`conversation_id`、分支名或内部链路，除非当前轮确实需要登录，或用户主动追问
 - 用户不需要自己准备环境变量，也不需要自己准备 API key
-- 登录后系统会自动创建 API key 并放到用户环境变量中，这个过程不会影响用户已有内容和其他变量
 - 先静默完成登录检查，不要把登录状态确认问题抛给用户
 - 如果登录检查通过，直接继续后续营销任务，不要再和用户确认登录
 - 如果登录检查失败或确认未登录，再进入登录流程，不要先收集需求
@@ -332,6 +327,6 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/chat.py" \
 - 返回结果时优先读 `result`，不要只读顶层 `text`
 - 如果 `chat_result.py` 还在输出 `status=running`，说明营销内容仍在生成，不能过早判断“没有图片”或“没有结果”
 - 对 `generate_notes`、`generate_image` 这类慢分支，除非用户明确要求，否则不要把 `chat_result.py --timeout` 设成小于 `300`
-- 如果脚本返回 `Polling timed out before task completed.`，不要把轮询超时当成任务失败；这通常表示当前轮询窗口不够长，任务仍可能在后台继续生成
+- 如果脚本返回 `仍在生成`，不要把轮询超时当成任务失败；这通常表示当前轮询窗口不够长，任务仍可能在后台继续生成
 - 当状态是 `running` 或出现轮询超时时，用一句简短的话明确告诉用户“还在生成”即可，不要扩展成长解释；也不要自己擅自生成标题、正文、图片说明或图片链接冒充最终结果
 - 当结果已完成时，返回内容、图片链接之外，还要一并返回 `web_url`

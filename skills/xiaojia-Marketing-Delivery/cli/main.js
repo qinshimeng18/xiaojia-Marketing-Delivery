@@ -16,7 +16,7 @@ const HELP = `小加 CLI — 原有 Skill / OpenAPI 的轻量命令行封装
 
   xiaojia login                         登录小加
   xiaojia doctor                        检查连接和凭证，不调用模型
-  xiaojia chat "营销需求"                 调用服务端小加
+  xiaojia chat "营销需求" [--image-file PATH]                 调用服务端小加
   xiaojia chat "继续修改" --conversation ID
   xiaojia chat-result ID                 查询已有对话结果
   xiaojia image "图片描述"                生成图片并自动内嵌显示
@@ -31,6 +31,8 @@ const HELP = `小加 CLI — 原有 Skill / OpenAPI 的轻量命令行封装
   xiaojia video approve ID --action ACTION --revision N --confirm
   xiaojia video reject ID --action ACTION
 
+对话/视频规划：--billing-mode personal|team --team-id ID --image-file PATH（可重复）
+      --reference-conversation-id ID --language zh-CN --text-model ID --image-model ID
 选项：--json 结构化输出；--output FILE 保存结果；--download DIR 下载媒体
       --conversation ID 续聊；--project ID / --skill ID 可重复指定
       --model image-2|image-flash|doubao-5.0；--scale 3:4
@@ -70,6 +72,9 @@ export async function main(argv = process.argv.slice(2)) {
     project: { type: 'string', multiple: true }, skill: { type: 'string', multiple: true },
     model: { type: 'string' }, scale: { type: 'string' }, action: { type: 'string' },
     'job-id': { type: 'string' }, engine: { type: 'string' },
+    'billing-mode': { type: 'string' }, 'team-id': { type: 'string' },
+    'image-file': { type: 'string', multiple: true }, 'reference-conversation-id': { type: 'string', multiple: true },
+    language: { type: 'string' }, 'text-model': { type: 'string' }, 'image-model': { type: 'string' },
     'video-model': { type: 'string' },
     revision: { type: 'string' }, confirm: { type: 'boolean' }, 'price-token': { type: 'string' },
   } })
@@ -95,13 +100,13 @@ export async function main(argv = process.argv.slice(2)) {
     if (values.download) {
       const destination = resolve(values.download); await mkdir(destination, { recursive: true })
       for (const [index, artifact] of artifacts.entries()) {
-        await downloadMedia(artifact.url, join(destination, `${index + 1}-${basename(new URL(artifact.url).pathname) || 'media'}`), controller.signal)
+        await downloadMedia(artifact.url, join(destination, `${index + 1}-${artifact.name || basename(new URL(artifact.url).pathname) || 'media'}`), controller.signal)
       }
     }
     if (values.json) console.log(json)
     else {
       for (const [index, artifact] of artifacts.entries()) {
-        console.log(`\n${artifact.type === 'image' ? '图片' : '视频'} ${index + 1}`)
+        console.log(`\n${artifact.type === 'file' ? '文件 ' + safe(artifact.name) : artifact.type === 'image' ? '图片' : '视频'} ${index + 1}`)
         let previewed = false
         if (!values['no-preview']) {
           try { previewed = await previewArtifact(artifact, controller.signal) }
@@ -135,25 +140,41 @@ export async function main(argv = process.argv.slice(2)) {
     }
     spinner.start(command === 'image' ? '正在生成图片…' : '请求小加…')
     const options = { signal: controller.signal }
-    if (command === 'upload-image') {
-      const file = positionals[1]
-      if (!file || positionals.length !== 2) throw new Error('请提供一个本地 PNG、JPEG 或 WebP 文件路径。')
+    const upload = async file => {
       const types = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }
       const contentType = types[extname(file).toLowerCase()]
       if (!contentType) throw new Error('仅支持 PNG、JPEG 或 WebP 文件。')
       const metadata = await stat(file)
       if (!metadata.isFile()) throw new Error('请提供本地图片文件。')
       validateImageUploadSize(metadata.size)
-      await emit(await client.uploadImage({ filename: basename(file), contentType, bytes: await readFile(file), ...options }))
+      return client.uploadImage({ filename: basename(file), contentType, bytes: await readFile(file), ...options })
+    }
+    const planOptions = async () => {
+      const files = values['image-file'] || []
+      if (files.length > 9) throw new Error('最多提供 9 张参考图')
+      const referenceImageUploadIds = []
+      for (const file of files) referenceImageUploadIds.push((await upload(file)).upload_id)
+      return {
+        referenceImageUploadIds, referenceConversationIds: values['reference-conversation-id'],
+        billingMode: values['billing-mode'], teamId: values['team-id'], language: values.language,
+        imageModel: values['image-model'], textModel: values['text-model'],
+        onSubmitted: id => log(`已提交，会话 ${id}`),
+      }
+    }
+    if (command === 'upload-image') {
+      if (positionals.length !== 2) throw new Error('请提供一个本地图片路径')
+      await emit(await upload(positionals[1]))
       return
     }
     if (command === 'models') { await emit(await client.listModels(options)); return }
     if (['projects', 'skills', 'credits'].includes(command)) { await emit(await client.call(command === 'credits' ? '/openapi/credits/balance' : `/openapi/${command}/list`, {}, options)); return }
     if (['chat-result', 'image-result'].includes(command)) {
       if (!positionals[1]) throw new Error('缺少任务或会话 ID')
-      await emit(await client.call(command === 'chat-result' ? '/openapi/agent/chat_result' : '/openapi/images/result', command === 'chat-result' ? { conversation_id: positionals[1] } : { job_id: positionals[1] }, options)); return
+      if (command === 'chat-result') await emit(await client.pollChat(positionals[1], options))
+      else await emit(await client.call('/openapi/images/result', { job_id: positionals[1] }, options))
+      return
     }
-    if (command === 'chat') { await emit(await client.chat({ message: positionals.slice(1).join(' '), conversationId: values.conversation, projectIds: values.project || [], skillIds: values.skill || [], ...options })); return }
+    if (command === 'chat') { await emit(await client.chat({ ...await planOptions(), message: positionals.slice(1).join(' '), conversationId: values.conversation, projectIds: values.project || [], skillIds: values.skill || [], ...options })); return }
     if (command === 'image') { await emit(await client.generateImage({ prompt: positionals.slice(1).join(' '), conversationId: values.conversation, model: values.model, picScale: values.scale, ...options })); return }
     if (command === 'ppt') {
       if (positionals[1] !== 'export' || positionals.length !== 3) throw new Error('请使用 xiaojia ppt export ID [--job-id JOB]')
@@ -164,10 +185,7 @@ export async function main(argv = process.argv.slice(2)) {
       const [operation, id] = positionals.slice(1)
       if (operation === 'plan') {
         if (!positionals.slice(2).join(' ').trim()) throw new Error('缺少视频需求')
-        const result = await client.chat({ videoPlan: true, videoModel: values['video-model'], engine: values.engine, message: positionals.slice(2).join(' '), conversationId: values.conversation, signal: controller.signal })
-        if (result.conversation_id && !result.input_required && result.status !== 'error') {
-          try { result.video = await client.call('/openapi/videos/result', { conversation_id: result.conversation_id }, options) } catch { /* 尚未形成视频方案时保留原始结果 */ }
-        }
+        const result = await client.chat({ ...await planOptions(), videoPlan: true, videoModel: values['video-model'], engine: values.engine, message: positionals.slice(2).join(' '), conversationId: values.conversation, signal: controller.signal })
         await emit(result); return
       }
       if (!id) throw new Error('缺少视频会话 ID')
@@ -227,11 +245,15 @@ export function humanResult(result, json) {
   }
   if (state === 'paused') {
     const question = video.waiting_for_input
-    return display('制作暂停，请前往网页处理。', typeof question === 'string' ? question : JSON.stringify(question ?? undefined))
+    const questions = Array.isArray(question?.questions) ? question.questions.filter(q => typeof q === 'string') : []
+    const message = typeof question === 'string' ? question : question?.message
+    return display('制作暂停，请前往网页处理。', ...questions, typeof message === 'string' && message)
   }
   if (['rejected', 'expired', 'superseded', 'cancelled'].includes(state)) return display(`方案已结束（${state}）`)
   if (state === 'completed') {
-    return display(video.video_urls?.length ? '视频生成完成。' : '暂无视频链接，请到网页查看。')
+    const hasFiles = collectArtifacts(video).some(item => item.type === 'file')
+    return display(video.video_urls?.length ? '视频生成完成。' : '暂无视频链接，请到网页查看。',
+      hasFiles && '附带文件链接 5 分钟后过期，请及时下载。')
   }
   if (state === 'queued') {
     const code = video.engine === 'code' || video.action?.params?.creation_mode === 'code'
@@ -253,7 +275,8 @@ export function humanResult(result, json) {
         && range.min <= range.max && typeof action.billing_notice === 'string' && action.billing_notice.trim()
       : validModelQuote(quote)
     if (!quoted) return url || '请到小加网页查看方案，暂不可批准。'
-    const lines = [code ? '代码视频' : '视频模型', action.summary || '视频方案']
+    const payer = result.billing_mode === 'team' ? '付款方为团队' : result.billing_mode === 'personal' ? '付款方为个人' : '请核对付款方，团队空间默认扣团队积分。'
+    const lines = [code ? '代码视频' : '视频模型', payer, action.summary || '视频方案']
     if (action.msg) lines.push(action.msg)
     if (code) {
       if (action.params.brief) lines.push(action.params.brief)
@@ -277,6 +300,7 @@ export function humanResult(result, json) {
     if (conversation) lines.push(`查询：${query}`)
     return lines.join('\n')
   }
+  if (result.message?.includes('仍在生成')) return result.message
   if (['accepted', 'pending'].includes(result.status) && result.conversation_id) {
     return `${result.message || '任务正在处理，请查询结果。'}\n查询：xiaojia video result ${JSON.stringify(result.conversation_id)}`
   }

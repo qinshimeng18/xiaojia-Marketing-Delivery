@@ -98,28 +98,14 @@ class LoginFlowTests(unittest.TestCase):
 
         self.assertEqual(api_key, "persisted-key")
 
-    def test_persist_api_key_updates_existing_export_line(self):
+    def test_private_config_does_not_edit_shell(self):
         with TemporaryDirectory() as tmp_dir:
             home = Path(tmp_dir)
-            rc_path = home / ".zshrc"
-            rc_path.write_text(
-                'export JUSTAI_OPENAPI_API_KEY="old-key"\nexport PATH="/usr/bin"\n',
-                encoding="utf-8",
-            )
-
-            persisted_path, config_path = _common.persist_api_key(
-                "new-key",
-                shell_env="/bin/zsh",
-                home=home,
-            )
-
-            updated_text = rc_path.read_text(encoding="utf-8")
-            config_data = json.loads(config_path.read_text(encoding="utf-8"))
-
-        self.assertEqual(persisted_path, rc_path)
-        self.assertIn('export JUSTAI_OPENAPI_API_KEY="new-key"', updated_text)
-        self.assertEqual(updated_text.count("JUSTAI_OPENAPI_API_KEY"), 1)
-        self.assertEqual(config_data["api_key"], "new-key")
+            rc = home / ".zshrc"
+            rc.write_text("existing")
+            config = _common.persist_local_config("new-key", home=home)
+            self.assertEqual(rc.read_text(), "existing")
+            self.assertEqual(config.stat().st_mode & 0o777, 0o600)
 
     def test_get_api_key_auto_login_persists_key_and_sets_process_env(self):
         with TemporaryDirectory() as tmp_dir:
@@ -137,13 +123,12 @@ class LoginFlowTests(unittest.TestCase):
                 return_value={"status": "success", "api_key": "fresh-key"},
             ) as poll_login_result:
                 api_key = _common.get_api_key(timeout=5, poll_interval=1, home=home)
-                persisted_text = (home / ".zshrc").read_text(encoding="utf-8")
-                config_data = json.loads((home / ".codex" / "justai-openapi-chat.json").read_text(encoding="utf-8"))
+                self.assertFalse((home / ".zshrc").exists())
+                config_data = json.loads((home / ".xiaojia" / "config.json").read_text(encoding="utf-8"))
                 process_env_value = os.environ["JUSTAI_OPENAPI_API_KEY"]
 
         self.assertEqual(api_key, "fresh-key")
         self.assertEqual(process_env_value, "fresh-key")
-        self.assertIn('export JUSTAI_OPENAPI_API_KEY="fresh-key"', persisted_text)
         self.assertEqual(config_data["api_key"], "fresh-key")
         start_login.assert_called_once_with(timeout=5)
         poll_login_result.assert_called_once_with("token-123", timeout=5, poll_interval=1)
@@ -221,7 +206,7 @@ class LoginFlowTests(unittest.TestCase):
 
         self.assertEqual(seen_request_timeouts, [_common.DEFAULT_REQUEST_TIMEOUT])
         self.assertEqual(result["status"], "running")
-        self.assertEqual(result["message"], "Polling timed out before task completed.")
+        self.assertIn("仍在生成", result["message"])
 
 
 if __name__ == "__main__":

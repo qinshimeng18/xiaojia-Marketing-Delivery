@@ -101,11 +101,27 @@ function buildSkillPayload(args) {
   throw new Error(`Unsupported skill operation: ${args.operation}`)
 }
 
+const chatOptions = {
+  billing_mode: { type: 'string', enum: ['personal', 'team'] },
+  team_id: { type: 'string' },
+  reference_image_upload_ids: { type: 'array', items: { type: 'string' }, description: '客户端先直传图片，再传已确认的 upload_id。' },
+  reference_conversation_id: { type: 'array', items: { type: 'string' } },
+  language: { type: 'string' }, image_model: { type: 'string' }, text_model: { type: 'string' },
+}
+
+function chatFields(args) {
+  return {
+    billingMode: args.billing_mode, teamId: args.team_id, referenceImageUploadIds: args.reference_image_upload_ids,
+    referenceConversationIds: args.reference_conversation_id, language: args.language, imageModel: args.image_model, textModel: args.text_model,
+  }
+}
+
 function registerTools(ctx, client) {
   ctx.tools.register(defineTool({
     name: 'xiaojia_chat',
-    description: 'PPT/演示文稿和 HTML 网页走营销对话。按 result.components 列出 PPT 页数、标题及 web_url。仅用户要文件且 export_available 为真时用 scripts/export_ppt.py --conversation-id ID [--job-id JOB]、xiaojia ppt export ID [--job-id JOB] 或插件 xiaojia_export_ppt，多份时指定 job_id，交付 pptx_url。HTML 给 web_url 或将组件 html 保存为文件。无限画布仅给 web_url。 Use Xiaojia to complete a marketing task or continue an existing Xiaojia conversation. This is the primary full-capability tool.',
+    description: '制作 PPT、网页和营销内容。定时任务创建前须确认频率和费用，视频用 xiaojia_video。',
     parameters: {
+      ...chatOptions,
       message: { type: 'string', description: 'Marketing request or revision instruction.' },
       conversation_id: { type: 'string', description: 'Existing conversation id for continued iteration.' },
       project_ids: { type: 'array', items: { type: 'string' }, description: 'Optional Xiaojia project or knowledge-base ids.' },
@@ -118,6 +134,7 @@ function registerTools(ctx, client) {
     output: jsonOutput,
     async execute(args, exec) {
       return client.chat({
+        ...chatFields(args),
         message: args.message,
         conversationId: args.conversation_id,
         projectIds: args.project_ids || [],
@@ -128,6 +145,16 @@ function registerTools(ctx, client) {
         timeoutMs: args.timeout_seconds === undefined ? undefined : args.timeout_seconds * 1000,
         signal: exec.signal,
       })
+    },
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'xiaojia_chat_result',
+    description: '按会话 ID 查询已有任务，超时只续查。',
+    parameters: { conversation_id: { type: 'string', required: true } },
+    output: jsonOutput,
+    execute(args, exec) {
+      return client.pollChat(requireText(args.conversation_id, 'conversation_id'), { signal: exec.signal })
     },
   }))
 
@@ -303,10 +330,11 @@ function registerTools(ctx, client) {
 
   ctx.tools.register(defineTool({
     name: 'xiaojia_video',
-    description: '实拍感、人物表演、图生视频和参考复刻用视频模型，默认最长 15 秒。超过 15 秒且要模型或用户不要代码视频时推荐 Seedance 2.5（4～30 秒），先用 scripts/list_models.py、xiaojia models 或插件 xiaojia_models 查询 GET /openapi/models 确认可用，再将 models.video 中的 id 传给 --video-model（插件 video_model）。科普、讲解、数据图表、流程和教程默认用代码视频，最长 10 分钟。规划用 --engine auto|code|model（插件 engine），默认 auto 由服务端选择，指定视频模型时默认 model，不能搭配 auto 或 code。按返回卡 params.creation_mode=code 识别代码视频，不能凭请求推断。展示制作方式、内容要点、时长、画幅、当前 revision 和报价（模型用 display_estimated_credits，改价卡用 quote_credits，代码视频展示 estimated_credit_range、reserve_credits 预占、max_credits 上限及 billing_notice 计费说明）。代码视频批准即预占 reserve_credits（默认 100）积分，排队期间同样占用，排队超时、失败或取消后释放退回。展示 balance_notice 余额提示，缺少文案且 credit_balance_low 为真时提醒余额偏低。报价缺失只给 web_url。初始请求不算同意，用户看到报价并明确同意后才可批准一次，仅限该 action_id + revision。版本或价格变化须重新展示并确认。unknown、超时或断线只查询，禁止重发。代码视频批准后立即给 web_url，由宿主至少间隔 60 秒按会话和 action_id 单次查询，不阻塞对话。failed 转述 error.message 和 billing.refunded_credits，不自动重做。paused 展示 waiting_for_input 并引导到 web_url。 批准需 confirmed=true。',
+    description: '规划、查询或拒绝视频，代码视频批准即预占，排队期间同样占用。展示当前 action_id、revision 和报价后，用户明确同意才可批准一次，改价或换版重新确认。报价缺失只给 web_url，超时、断线或 unknown 只查询，禁止重发。',
     parameters: {
       operation: { type: 'string', required: true, enum: ['plan', 'result', 'approve', 'reject'] },
       message: { type: 'string' }, conversation_id: { type: 'string' },
+      ...chatOptions,
       engine: { type: 'string', enum: ['auto', 'code', 'model'] },
       video_model: { type: 'string', description: '仅 plan，使用模型目录 ID。' },
       action_id: { type: 'string' }, revision: { type: 'integer' },
@@ -315,7 +343,10 @@ function registerTools(ctx, client) {
     },
     output: jsonOutput,
     execute(args, exec) {
-      if (args.operation === 'plan') return client.chat({ videoPlan: true, videoModel: args.video_model, engine: args.engine, message: requireText(args.message, 'message'), conversationId: args.conversation_id, signal: exec.signal })
+      if (args.operation === 'plan') return client.chat({
+        ...chatFields(args), videoPlan: true, videoModel: args.video_model, engine: args.engine,
+        message: requireText(args.message, 'message'), conversationId: args.conversation_id, signal: exec.signal,
+      })
       const conversation_id = requireText(args.conversation_id, 'conversation_id')
       if (args.operation === 'result') return client.videoResult({ conversationId: conversation_id, actionId: args.action_id, signal: exec.signal })
       if (!['approve', 'reject'].includes(args.operation)) throw new Error('Unsupported video operation')
@@ -356,9 +387,10 @@ function registerSkill(ctx) {
 }
 
 export function apply(ctx, config = {}) {
+  const baseUrl = config.baseUrl || process.env.JUSTAI_OPENAPI_BASE_URL || DEFAULT_BASE_URL
   const client = new XiaojiaClient({
-    apiKey: resolveApiKey({ configuredValue: config.apiKey }),
-    baseUrl: config.baseUrl || process.env.JUSTAI_OPENAPI_BASE_URL || DEFAULT_BASE_URL,
+    apiKey: resolveApiKey({ configuredValue: config.apiKey, baseUrl }),
+    baseUrl,
     requestTimeoutMs: config.requestTimeoutMs,
     taskTimeoutMs: config.taskTimeoutMs,
     pollIntervalMs: config.pollIntervalMs,

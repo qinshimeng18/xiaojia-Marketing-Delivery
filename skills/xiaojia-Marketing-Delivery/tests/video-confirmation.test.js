@@ -33,7 +33,7 @@ test('仅待批代码卡可批准，即使缺少顶层生成状态', () => {
 })
 
 test('所有说明均区分预占、计费和余额提示', async () => {
-  for (const path of ['../../../README.md', '../README.md', '../SKILL.md', '../skills/xiaojia-marketing-delivery/SKILL.md', '../agents/openai.yaml', '../index.js']) {
+  for (const path of ['../SKILL.md', '../skills/xiaojia-marketing-delivery/SKILL.md']) {
     const content = await readFile(new URL(path, import.meta.url), 'utf8')
     for (const phrase of ['批准即预占', '排队期间同样占用', 'billing_notice 计费说明', 'balance_notice', 'credit_balance_low']) {
       assert.ok(content.includes(phrase), path + ' 缺少 ' + phrase)

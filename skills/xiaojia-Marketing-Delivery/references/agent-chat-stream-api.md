@@ -81,7 +81,7 @@ data: {"finish_reason":"stop"}
 | `skill_id` | string 或 string[] | 否 | `[]` | 预加载一个或多个小加内部 Skill |
 | `form_id` | string | 条件必填 | `""` | 回答 `input_required` 时传入 |
 | `form_data` | object | 否 | `{}` | 表单字段值，采用扁平的 `字段 key -> 值` 结构；非空时必须同时提供 `form_id` |
-| `reference_image_upload_ids` | string[] | 否 | `[]` | 视频方案参考图，最多 9 个当前用户已确认的上传 ID；详见 [原图直传](images-api.md#原图直传) |
+| `reference_image_upload_ids` | string[] | 否 | `[]` | 对话或视频方案参考图，最多 9 个当前用户已确认的上传 ID；详见 [原图直传](images-api.md#原图直传) |
 | `reference_conversation_id` | string 或 string[] | 否 | `[]` | 引用当前用户有权访问的历史会话 |
 | `reference_conversation_url` | string 或 string[] | 否 | `[]` | 通过小加会话 URL 引用历史会话 |
 
@@ -528,3 +528,19 @@ https://justailab.com/pages/agent/preview?conversation_id=<conversation_id>
 ## 13. 相关文档
 
 - [积分余额与消耗明细 API](credits-api.md)
+
+## 异步对话与视频确认
+
+以下均为 POST。以本节的异步调用为脚本默认流程，批准和拒绝仍用非流式请求。
+
+1. `/openapi/agent/chat_submit` 提交 message，保存 conversation_id。对话和规划可带 reference_image_upload_ids（已确认直传的 ID，最多 9 个）、reference_conversation_id、language、text_model、image_model。billing_mode 可选 personal 或 team，团队可传 team_id。团队空间默认扣团队积分。视频规划另传 video_plan=true、可选 video_model。规划也可能产生费用。
+2. `/openapi/agent/chat_result` 只传 conversation_id。running 超时保留 ID 续查。error、failed 立即停止，保留 code 与 message，invalid_api_key 需重新登录。遇到 input_required 先处理确认。即使 completed，只要 content_type 为 agent_pending_action 也不可交付原始卡片。PPT 和 HTML 按下节交付。
+3. `/openapi/videos/result` 传 conversation_id，读取 action 的 action_id、revision、summary 和 display_estimated_credits，改价卡读取 quote_credits。缺报价只给 web_url。用户看过当前报价并明确同意后才调用 `/openapi/agent/chat_stream`，传 conversation_id、stream=false 和 pending_action。批准用 op=approve_pending_action、action_id、revision，按返回值附 price_confirmation_token。拒绝用 op=reject_pending_action 和 action_id。改版或改价重新确认。
+4. accepted、unknown、超时或断线只查 videos/result，不重发。仅 generation_status=completed 且有 video_urls 才交付。permission_denied 检查权限，creation_in_progress 查询现有任务，insufficient_credits 核对余额，member_monthly_credit_limit_exceeded 核对团队月限额。
+
+## 代码视频与 PPT 导出
+
+- 视频规划在 chat_submit 传 video_plan=true。自动选择和代码视频加 allow_code_video=true，指定代码制作时消息前缀为「用代码制作：」。模型模式省略 allow_code_video，可传 video_model。以返回 action.params.creation_mode=code 为准。
+- 确认前展示 estimated_credit_range.min/max、reserve_credits、max_credits、billing_notice 和可选 balance_notice。credit_balance_low 为真且无余额文案时提醒余额偏低。批准即预占，排队期间同样占用。
+- videos/result 传 conversation_id 和已知的 action_id。queued、running 至少间隔 60 秒查询。paused 只展示 waiting_for_input.questions 和 message，转 web_url。failed 说明 error.message 与 billing.refunded_credits。completed 交付 video_urls 和 files 中的 name、url，非视频文件链接 5 分钟后过期。
+- chat_result 的 ppt/html 读取 result.components。HTML 可取 html 或给 web_url。PPT 展示 slide_count 和 slides 的 title。用户明确要文件且 result.export_available 为真时 POST `/openapi/ppt/export`，仅传 conversation_id 和可选 job_id（多份时指定）。返回 pptx_url、slide_count、job_id。ppt_pages_incomplete 时等待页面完成，ppt_too_many_slides、ppt_slide_invalid、ppt_export_failed 时说明原因并提供网页入口。
