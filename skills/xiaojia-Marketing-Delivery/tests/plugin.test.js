@@ -42,6 +42,8 @@ test('plugin registers the full Xiaojia tool surface and bundled skill', async (
       'xiaojia_image_result',
       'xiaojia_credits',
       'xiaojia_models',
+      'xiaojia_scheduled_tasks',
+      'xiaojia_export_ppt',
       'xiaojia_video',
     ],
   )
@@ -257,4 +259,49 @@ test('旧版视频查询缺报价仍返回网页，模型目录使用无请求�
   assert.equal(calls[1].url, 'https://example.test/openapi/models')
   assert.equal(calls[1].options.method, 'GET')
   assert.equal(calls[1].options.body, undefined)
+})
+
+test('插件异步视频规划同时保留引擎、付款方和图片', async t => {
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push({ url, body: JSON.parse(options.body) })
+    return Response.json({ status: 'input_required', conversation_id: 'c' })
+  })
+  const { ctx, tools } = fakeContext()
+  apply(ctx, { apiKey: 'test' })
+  const tool = tools.find(item => item.name === 'xiaojia_video')
+  await tool.execute({ operation: 'plan', message: '教程', engine: 'model', billing_mode: 'team', team_id: '7', reference_image_upload_ids: ['img'] }, {})
+  assert.match(calls[0].url, /chat_submit$/)
+  assert.equal(calls[0].body.allow_code_video, undefined)
+  assert.equal(calls[0].body.team_id, '7')
+  assert.deepEqual(calls[0].body.reference_image_upload_ids, ['img'])
+})
+
+test('插件删除必须明确确认，不向服务端发送确认标志', async t => {
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push({ url, body: JSON.parse(options.body) })
+    return Response.json({ status: 'ok', task: { task_id: 'ast_1', status: 'cancelled' } })
+  })
+  const { ctx, tools } = fakeContext()
+  apply(ctx, { apiKey: 'test' })
+  const tool = tools.find(item => item.name === 'xiaojia_scheduled_tasks')
+  const args = { operation: 'delete', task_id: 'ast_1' }
+  await assert.rejects(tool.execute(args, {}), /确认/)
+  assert.equal(calls.length, 0)
+  assert.equal((await tool.execute({ ...args, confirmed: true }, {})).task.status, 'cancelled')
+  assert.deepEqual(calls[0].body, { task_id: 'ast_1' })
+})
+
+test('插件明确要求核对点名模型，提交网关超时只给查询提示', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('timeout', { status: 504 }))
+  const { ctx, tools } = fakeContext()
+  apply(ctx, { apiKey: 'test-key', baseUrl: 'https://example.test' })
+  const video = tools.find(tool => tool.name === 'xiaojia_video')
+  assert.match(video.description, /点名视频模型.*video_model.*params.model.*不得批准/)
+  const result = await video.execute({ operation: 'plan', message: '宣传', conversation_id: 'c1' }, {})
+  assert.match(result.message, /结果未知.*不要重发.*xiaojia_chat_result.*c1/)
+  const chat = tools.find(tool => tool.name === 'xiaojia_chat')
+  assert.match((await chat.execute({ message: '宣传' }, {})).message, /结果未知.*不要重发.*历史会话/)
+  assert.equal(fetch.mock.callCount(), 2)
 })

@@ -69,6 +69,12 @@ async function readChatStream(response, onMeta) {
       if (line.startsWith('event:')) event = line.slice(6).trim()
       if (!line.startsWith('data:')) continue
       const data = JSON.parse(line.slice(5))
+      if (event === 'result' || event === 'input_required') {
+        for (const key of ['files', 'scheduled_tasks']) {
+          const entries = data[key] ?? data.data?.[key]
+          if (Array.isArray(entries)) result[key] = entries
+        }
+      }
       if (event === 'meta') {
         Object.assign(result, data)
         onMeta(data.conversation_id)
@@ -84,6 +90,21 @@ async function readChatStream(response, onMeta) {
     }
   }
   throw new TypeError('响应中断，禁止重新提交。')
+}
+
+function unknownSubmission(error) {
+  return ['AbortError', 'TimeoutError', 'TypeError', 'SyntaxError'].includes(error.name)
+    || [502, 503, 504].includes(error.httpStatus)
+    || (error.invalidJson && error.httpStatus >= 200 && error.httpStatus < 300)
+}
+
+function checkVideoModel(result, expected) {
+  const card = result.input_required || result.action
+  if (!card || !expected || expected === 'auto' || result.status !== 'input_required') return result
+  const actual = (card.action || card).params?.model
+  if (actual === expected) return result
+  return { ...result, model_mismatch: true,
+    message: `指定模型为 ${expected}，确认卡模型为 ${actual || '未提供'}，无法核对一致，不得批准。请核对模型目录与方案。` }
 }
 
 export class XiaojiaClient {
@@ -240,6 +261,7 @@ export class XiaojiaClient {
     language, imageModel, textModel, onSubmitted,
     videoPlan = false,
     videoModel,
+    engine = videoModel?.trim() ? 'model' : 'auto',
     timeoutMs = this.taskTimeoutMs,
     signal,
   } = {}) {
@@ -261,7 +283,13 @@ export class XiaojiaClient {
     if (imageModel) payload.image_model = imageModel
     if (textModel) payload.text_model = textModel
     if (videoPlan) {
+      if (!['auto', 'code', 'model'].includes(engine)) throw new Error('视频引擎仅支持 auto、code 或 model')
+      if (engine !== 'model' && videoModel?.trim()) throw new Error('指定 video_model 时仅支持 model 引擎')
       payload.video_plan = true
+      if (engine !== 'model') payload.allow_code_video = true
+      const prefix = engine === 'code' ? '用代码制作：' : ''
+      const detail = engine === 'model' ? '分镜' : '制作要求'
+      message = `${prefix}请生成视频方案，展示${detail}和预计积分，等待确认后再生成视频。需求：${message}`
       if (videoModel?.trim()) payload.video_model = videoModel.trim()
     }
     if (String(message).trim()) payload.message = String(message)
@@ -273,18 +301,27 @@ export class XiaojiaClient {
 
     if (payload.video_model || payload.image_model || payload.text_model || payload.language) {
       let id = conversationId
+      let receivedMeta = false
       try {
         const response = await this.request('/openapi/agent/chat_stream', { ...payload, stream: true }, {
           signal, timeoutMs,
-          onMeta(value) { id = value; onSubmitted?.(value) },
+          onMeta(value) { id = value; receivedMeta = true; onSubmitted?.(value) },
         })
-        return this.chatResponse(response, response.conversation_id || id, { signal })
+        const result = await this.chatResponse(response, response.conversation_id || id, { signal })
+        return checkVideoModel(result, payload.video_model)
       } catch (error) {
-        if (signal?.aborted || !id || !['AbortError', 'TypeError', 'SyntaxError'].includes(error.name)) throw error
-        return this.pendingChat(id)
+        if (!unknownSubmission(error)) throw error
+        return this.unknownChat(id, receivedMeta)
       }
     }
-    const submitted = await this.request('/openapi/agent/chat_submit', payload, { signal })
+    let submitted
+    try {
+      submitted = await this.request('/openapi/agent/chat_submit', payload, { signal })
+    } catch (error) {
+      if (!unknownSubmission(error)) throw error
+      return this.unknownChat(conversationId)
+    }
+    if (!submitted.status) return this.unknownChat(submitted.conversation_id || conversationId)
     const id = String(submitted.conversation_id || conversationId || '').trim()
     if (!id || !['accepted', 'running', 'pending'].includes(submitted.status)) {
       return this.chatResponse(submitted, id, { signal, videoPlan })
@@ -298,11 +335,15 @@ export class XiaojiaClient {
   }
 
   async chatResponse(result, id, { signal } = {}) {
-    if (result.content_type === 'agent_pending_action' && !result.input_required) {
-      const web = { status: 'input_required', message: '请前往网页处理确认单。' }
+    if (result.input_required?.type === 'video_confirmation') {
+      result = { ...result, result: null }
+    } else if (result.content_type === 'agent_pending_action' && !result.input_required && !['error', 'failed'].includes(result.status)) {
+      const delivery = {}
+      for (const key of ['files', 'scheduled_tasks']) if (Array.isArray(result[key])) delivery[key] = result[key]
+      const web = { ...delivery, status: 'input_required', message: '请前往网页处理确认单。' }
       if (!id || (result.branch && result.branch !== 'video')) return this.withConversationUrl(web, id)
       try {
-        result = await this.videoResult({ conversationId: id, signal })
+        result = { ...delivery, ...await this.videoResult({ conversationId: id, signal }) }
       } catch (error) {
         if (error.httpStatus === 404) return this.withConversationUrl(web, id)
         if (!signal?.aborted && (error.name === 'AbortError' || error instanceof TypeError)) return this.pendingChat(id)
@@ -350,18 +391,60 @@ export class XiaojiaClient {
     return this.pendingChat(conversationId)
   }
 
+  unknownChat(id, receivedMeta = false) {
+    const result = receivedMeta ? { status: 'running' } : { status: 'pending', submission_status: 'unknown' }
+    const hint = id ? `请按原会话 ID 查询 ${this.chatQuery(id)}，核对本轮记录。`
+      : '未收到会话 ID，无法直接查询。请到小加网页版的历史会话按提交时间和内容核实。'
+    const message = receivedMeta ? '已收到会话 ID，最终结果未知，不要重发。' : '提交结果未知，可能已创建任务并扣费，不要重发。'
+    return this.withConversationUrl({ ...result, message: message + hint }, id)
+  }
+
+  chatQuery(id) {
+    return this.source === CLIENT_SOURCE ? `xiaojia_chat_result(conversation_id="${id}")` : `xiaojia chat-result ${id}`
+  }
+
   pendingChat(id) {
-    const query = this.source === CLIENT_SOURCE ? `xiaojia_chat_result(conversation_id="${id}")` : `xiaojia chat-result ${id}`
-    return this.withConversationUrl({ status: 'running', message: `仍在生成，会话 ${id}。请查询 ${query}` }, id)
+    return this.withConversationUrl({ status: 'running', message: `仍在生成，会话 ${id}。请查询 ${this.chatQuery(id)}` }, id)
   }
 
   async listModels({ signal } = {}) {
     return this.request('/openapi/models', {}, { signal, method: 'GET' })
   }
 
-  async videoResult({ conversationId, signal } = {}) {
+  async scheduledTasks({ operation, taskId, limit, offset, confirmed, signal } = {}) {
+    const payload = {}
+    if (operation === 'list') {
+      if (taskId != null) throw new Error('列表不接受任务 ID')
+      if (limit !== undefined) {
+        if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('每页 1 至 100 条')
+        payload.limit = limit
+      }
+      if (offset !== undefined) {
+        if (!Number.isInteger(offset) || offset < 0 || offset >= 2 ** 31) throw new Error('offset 超出范围')
+        payload.offset = offset
+      }
+    } else {
+      if (!['detail', 'pause', 'resume', 'delete'].includes(operation)) throw new Error('无效的定时任务操作')
+      if (!taskId?.trim() || taskId.trim().length > 64 || limit != null || offset != null) throw new Error('请仅提供有效任务 ID')
+      if (operation === 'delete' && confirmed !== true) throw new Error('删除不可恢复，须用户明确确认')
+      payload.task_id = taskId.trim()
+    }
+    return this.request(`/openapi/scheduled_tasks/${operation}`, payload, { signal })
+  }
+
+  async exportPpt({ conversationId, jobId, signal } = {}) {
     if (!conversationId?.trim()) throw new Error('需要会话 ID')
-    const result = await this.request('/openapi/videos/result', { conversation_id: conversationId }, { signal })
+    const payload = { conversation_id: conversationId.trim() }
+    if (jobId != null && !jobId.trim()) throw new Error('任务 ID 不能为空')
+    if (jobId) payload.job_id = jobId.trim()
+    return this.request('/openapi/ppt/export', payload, { signal, timeoutMs: Math.max(this.requestTimeoutMs, 150_000) })
+  }
+
+  async videoResult({ conversationId, actionId, signal } = {}) {
+    if (!conversationId?.trim()) throw new Error('需要会话 ID')
+    const payload = { conversation_id: conversationId }
+    if (actionId) payload.action_id = actionId
+    const result = await this.request('/openapi/videos/result', payload, { signal })
     return this.withConversationUrl(result, conversationId)
   }
 

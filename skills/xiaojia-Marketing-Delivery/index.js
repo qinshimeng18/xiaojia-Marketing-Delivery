@@ -119,7 +119,7 @@ function chatFields(args) {
 function registerTools(ctx, client) {
   ctx.tools.register(defineTool({
     name: 'xiaojia_chat',
-    description: '制作 PPT、网页和营销内容。定时任务创建前须确认频率和费用，视频用 xiaojia_video。',
+    description: '制作 PPT、网页和营销内容。定时任务创建前须确认频率和费用，点名视频模型时必须改用 xiaojia_video 并传 video_model。提交结果未知时不要重发，有 ID 用 xiaojia_chat_result 核对本轮，无 ID 到网页版历史会话核实。',
     parameters: {
       ...chatOptions,
       message: { type: 'string', description: 'Marketing request or revision instruction.' },
@@ -150,7 +150,7 @@ function registerTools(ctx, client) {
 
   ctx.tools.register(defineTool({
     name: 'xiaojia_chat_result',
-    description: '按会话 ID 查询已有任务，超时只续查。',
+    description: '按会话 ID 查询已有任务，超时只续查。确认卡的 params.model 与用户点名视频模型的 ID 不一致或缺失时不得批准。',
     parameters: { conversation_id: { type: 'string', required: true } },
     output: jsonOutput,
     execute(args, exec) {
@@ -316,12 +316,41 @@ function registerTools(ctx, client) {
   }))
 
   ctx.tools.register(defineTool({
+    name: 'xiaojia_scheduled_tasks',
+    description: '查看、暂停、恢复或删除本人定时任务。恢复可能持续扣费。删除不可恢复，须先展示任务 ID 和标题，用户明确同意删除该任务后才传 confirmed=true。',
+    parameters: {
+      operation: { type: 'string', required: true, enum: ['list', 'detail', 'pause', 'resume', 'delete'] },
+      task_id: { type: 'string' }, confirmed: { type: 'boolean' },
+      limit: { type: 'integer' }, offset: { type: 'integer' },
+    },
+    output: jsonOutput,
+    execute(args, exec) {
+      return client.scheduledTasks({ operation: args.operation, taskId: args.task_id, limit: args.limit,
+        offset: args.offset, confirmed: args.confirmed, signal: exec.signal })
+    },
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'xiaojia_export_ppt',
+    description: '仅用户要求 PPTX 文件且 export_available 为真时调用。多份时指定 job_id，交付 pptx_url。',
+    parameters: {
+      conversation_id: { type: 'string', required: true },
+      job_id: { type: 'string' },
+    },
+    output: jsonOutput,
+    execute(args, exec) {
+      return client.exportPpt({ conversationId: requireText(args.conversation_id, 'conversation_id'), jobId: args.job_id, signal: exec.signal })
+    },
+  }))
+
+  ctx.tools.register(defineTool({
     name: 'xiaojia_video',
-    description: '规划、查询或拒绝视频，代码视频去网页。展示当前 action_id、revision 和报价后，用户明确同意才可批准一次，改价或换版重新确认。报价缺失只给 web_url，超时、断线或 unknown 只查询，禁止重发。',
+    description: '用户点名视频模型时必须查 xiaojia_models，传 engine=model 和 video_model 对应 ID，不能仅写进文本。逐版核对确认卡 params.model，缺失或与指定 ID 不一致不得批准。规划提交结果未知时不要重发，有 ID 用 xiaojia_chat_result 核对本轮，无 ID 到网页版历史会话核实。规划、查询或拒绝视频，代码视频批准即预占，排队期间同样占用。展示当前 action_id、revision 和报价后，用户明确同意才可批准一次，改价或换版重新确认。报价缺失只给 web_url，超时、断线或 unknown 只查询，禁止重发。',
     parameters: {
       operation: { type: 'string', required: true, enum: ['plan', 'result', 'approve', 'reject'] },
       message: { type: 'string' }, conversation_id: { type: 'string' },
       ...chatOptions,
+      engine: { type: 'string', enum: ['auto', 'code', 'model'] },
       video_model: { type: 'string', description: '仅 plan，使用模型目录 ID。' },
       action_id: { type: 'string' }, revision: { type: 'integer' },
       confirmed: { type: 'boolean', description: 'Only true after the user explicitly confirms this plan and cost.' },
@@ -329,9 +358,12 @@ function registerTools(ctx, client) {
     },
     output: jsonOutput,
     execute(args, exec) {
-      if (args.operation === 'plan') return client.chat({ ...chatFields(args), videoPlan: true, videoModel: args.video_model, message: `请生成视频方案并展示预计积分，等待用户确认后生成。需求：${requireText(args.message, 'message')}`, conversationId: args.conversation_id, signal: exec.signal })
+      if (args.operation === 'plan') return client.chat({
+        ...chatFields(args), videoPlan: true, videoModel: args.video_model, engine: args.engine,
+        message: requireText(args.message, 'message'), conversationId: args.conversation_id, signal: exec.signal,
+      })
       const conversation_id = requireText(args.conversation_id, 'conversation_id')
-      if (args.operation === 'result') return client.videoResult({ conversationId: conversation_id, signal: exec.signal })
+      if (args.operation === 'result') return client.videoResult({ conversationId: conversation_id, actionId: args.action_id, signal: exec.signal })
       if (!['approve', 'reject'].includes(args.operation)) throw new Error('Unsupported video operation')
       if (args.operation === 'approve' && (args.confirmed !== true || !Number.isInteger(args.revision) || args.revision < 1)) throw new Error('Video approval requires explicit user confirmation and the current revision.')
       const pending_action = { op: `${args.operation}_pending_action`, action_id: requireText(args.action_id, 'action_id') }

@@ -42,6 +42,40 @@ class PlanTests(unittest.TestCase):
             self.assertTrue(call.call_args.args[0].full_url.endswith('/chat_stream'))
             self.assertEqual(json.loads(call.call_args.args[0].data)['video_model'], 'm1')
 
+    def test_engines_and_query(self):
+        for args in [['plan', '--message', '教程', '--engine', 'code'], ['plan', '--message', '教程'],
+                     ['result', '--conversation-id', 'c', '--action-id', 'a']]:
+            with patch('sys.argv', ['video.py', *args]), patch('video.get_api_key', return_value='test'), \
+                    patch('video.open_json' if args[0] == 'result' else '_common.open_json', return_value={}) as call, contextlib.redirect_stdout(io.StringIO()):
+                video.main()
+                body = json.loads(call.call_args.args[0].data)
+                if args[0] == 'result':
+                    self.assertEqual(body, {'conversation_id': 'c', 'action_id': 'a'})
+                else:
+                    self.assertTrue(body['allow_code_video'])
+                    self.assertEqual(body['message'].startswith('用代码制作：'), 'code' in args)
+
+    def test_conflicting_model(self):
+        with patch('sys.argv', ['video.py', 'plan', '--engine', 'auto', '--video-model', 'm', '--message', '教程']), \
+                patch('video.get_api_key') as key, contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            video.main()
+        key.assert_not_called()
+
+    def test_executing(self):
+        with patch('sys.argv', ['video.py', 'result', '--conversation-id', 'c']), patch('video.get_api_key', return_value='test'), \
+                patch('video.open_json', return_value={'generation_status': 'executing'}), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(video.main(), 2)
+
+    def test_export(self):
+        import export_ppt
+        with patch('sys.argv', ['export_ppt.py', '--conversation-id', 'c', '--job-id', ' j ']), \
+                patch('export_ppt.get_api_key', return_value='test'), contextlib.redirect_stdout(io.StringIO()), \
+                patch('export_ppt.open_json', return_value={'status': 'ok', 'pptx_url': 'https://example.org/a.pptx'}) as call:
+            self.assertEqual(export_ppt.main(), 0)
+            request = call.call_args.args[0]
+            self.assertTrue(request.full_url.endswith('/openapi/ppt/export'))
+            self.assertEqual(json.loads(request.data), {'conversation_id': 'c', 'job_id': 'j'})
+
     def test_models(self):
         import list_models
         with patch('sys.argv', ['list_models.py']), patch('list_models.get_api_key', return_value='test'), \

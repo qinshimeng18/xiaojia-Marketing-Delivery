@@ -10,8 +10,12 @@ description: 当用户要做 PPT、演示文稿、网页、科普视频、讲解
 ## 核心流程
 
 - PPT、网页和科普视频需求过短时先问清主题、受众、页数或时长。提交前说明规划本身可能扣积分（含参考图），生图直接扣费。团队空间默认使用团队积分，报价时说明付款方，不确定时先核实。用户不想引用资料库时在需求中明确写出，不能保证完全关闭自动参考。
-- 定时任务会持续扣费。提交创建请求前说明频率和费用，取得明确同意后再创建，成功后告知用户并给 web_url，进入小加网页的定时任务管理。上传文档或视频附件、停止任务、回答制作提问和管理定时任务请到网页。
+- 定时任务会持续扣费。创建前说明频率和费用，用户明确同意才在对话中创建。拿到 scheduled_tasks 后交付标题、task_id、状态、下次执行时间（北京时间）和 web_url。即使后续报错也要先说明已建任务，禁止重复创建。
+- 使用 `xiaojia_scheduled_tasks` 管理本人任务。list 分页，detail 查看详情，pause 暂停，resume 恢复前告知后续费用。删除不可恢复，先核对并展示具体任务 ID 和标题，用户明确确认删除该任务后才可用 delete 和 `confirmed=true`。超时只查详情。上传文档或视频附件、停止当前制作、回答制作提问请到网页。
+- files 逐项交付 name 和 url，自有 COS 链接 5 分钟过期，请及时下载，过期后重新查询最新轮次。不要把签名链接写入日志。积分不足时保留已交付内容，说明 credits_current、credits_required。仅 can_top_up=true 时展示 jump_info.action_list 引导，不代用户付款。成员月度额度不足联系团队管理员。
+- status=input_required 且 input_required.type=video_confirmation 时直接使用公开确认卡，保留最新 revision 和改价令牌，不重复取卡。
 - 正文提到附件却没有文件时给 web_url，不得声称已交付。agent_pending_action 即使标为 completed 也不是成品，转查视频公开确认单，非视频确认去网页处理。超时只凭会话 ID 续查，禁止重发。
+- 对话或视频规划提交超时、断线（`submission_status=unknown`）时明确告知用户结果未知，可能已扣费，不要重发。已有 conversation_id 时提供该 ID，用 xiaojia_chat_result 核对本轮内容，不能以旧回复判定成功。未收到 ID 时说明无法直接查询，请用户到小加网页版历史会话按提交时间和内容核实。
 - 用 xiaojia_chat_result 续查。参考图通过客户端直传后传 reference_image_upload_ids，付款方用 billing_mode 和 team_id 指定。
 
 1. 需要商家资料时，先用 `xiaojia_projects` 查询项目，再把对应 ID 传给 `xiaojia_chat.project_ids`。
@@ -33,15 +37,17 @@ description: 当用户要做 PPT、演示文稿、网页、科普视频、讲解
 
 ## PPT 与网页交付
 
-PPT/演示文稿和 HTML 网页走营销对话，完成后交付 web_url。无限画布仅给 web_url。
+PPT/演示文稿和 HTML 网页走营销对话。按 result.components 列出 PPT 页数、标题及 web_url。仅用户要文件且 export_available 为真时用 xiaojia_export_ppt，多份时指定 job_id，交付 pptx_url。HTML 给 web_url 或将组件 html 保存为文件。无限画布仅给 web_url。
 
 ## 视频流程
 
-科普、讲解和数据视频优先用代码视频，最长 10 分钟，当前去小加网页操作。实拍、人物表演、图生视频用视频模型，默认最长 15 秒。需要更长模型视频时先用 xiaojia_models 查 Seedance 2.5（4～30 秒），传 video_model。
+用户在文字中点名视频模型（如 Seedance 2.5）时，无论时长，宿主必须用 xiaojia_models 查到对应的 `models.video[].id`，通过 `xiaojia_video(operation="plan", engine="model", video_model=ID)` 显式传入，不能只写进需求文本。找不到或有歧义先询问，禁止替换为默认模型。保存指定 ID，每次收到确认卡（含续查、改版、改价）都核对当前动作的 `params.model`。缺失或不一致不得批准，提示用户核对指定与实际模型并提供 web_url。
 
-展示制作方式、内容要点、时长、画幅、当前 revision 和报价（模型用 display_estimated_credits，改价卡用 quote_credits）。报价缺失只给 web_url。初始请求不算同意，用户看到报价并明确同意后才可批准一次，仅限该 action_id + revision。版本或价格变化须重新展示并确认。unknown、超时或断线只查询，禁止重发。
+实拍感、人物表演、图生视频和参考复刻用视频模型，默认最长 15 秒。超过 15 秒且要模型或用户不要代码视频时推荐 Seedance 2.5（4～30 秒），先用 xiaojia_models 查询 GET /openapi/models 确认可用，再将 models.video 中的 id 传给 video_model。科普、讲解、数据图表、流程和教程默认用代码视频，最长 10 分钟。规划用 engine=auto|code|model，默认 auto 由服务端选择，指定视频模型时默认 model，不能搭配 auto 或 code。按返回卡 params.creation_mode=code 识别代码视频，不能凭请求推断。
 
-视频需求一律走 `xiaojia_video`，不走 `xiaojia_chat`。使用 `xiaojia_video(operation="plan", message=...)` 请求视频方案，若未直接收到确认卡，再用 `operation="result"` 与会话 ID 读取方案。展示分镜、预计积分和 revision；只有用户明确确认后才传 `operation="approve"`、`action_id`、当前 `revision` 和 `confirmed=true`。用户拒绝时使用 reject，修改方案通过原会话续聊。版本或价格变化后重新确认，不猜确认令牌。
+展示制作方式、内容要点、时长、画幅、当前 revision 和报价（模型用 display_estimated_credits，改价卡用 quote_credits，代码视频展示 estimated_credit_range、reserve_credits 预占、max_credits 上限及 billing_notice 计费说明）。代码视频批准即预占 reserve_credits（默认 100）积分，排队期间同样占用，排队超时、失败或取消后释放退回。展示 balance_notice 余额提示，缺少文案且 credit_balance_low 为真时提醒余额偏低。报价缺失只给 web_url。初始请求不算同意，用户看到报价并明确同意后才可批准一次，仅限该 action_id + revision。版本或价格变化须重新展示并确认。unknown、超时或断线只查询，禁止重发。代码视频批准后立即给 web_url，由宿主至少间隔 60 秒按会话和 action_id 单次查询，不阻塞对话。failed 转述 error.message 和 billing.refunded_credits，不自动重做。paused 只展示 waiting_for_input 的 questions 和 message 并引导到 web_url。完成后同时交付 files 中的名称和链接，提醒非视频文件链接 5 分钟后过期。
+
+视频需求一律走 `xiaojia_video`，不走 `xiaojia_chat`。使用 `xiaojia_video(operation="plan", message=...)` 请求视频方案，若未直接收到确认卡，再用 `operation="result"` 与会话 ID 读取方案，已有 action_id 时一并传入。展示分镜、预计积分和 revision；只有用户明确确认后才传 `operation="approve"`、`action_id`、当前 `revision` 和 `confirmed=true`。用户拒绝时使用 reject，修改方案通过原会话续聊。版本或价格变化后重新确认，不猜确认令牌。
 
 批准返回 accepted 不代表视频生成完成；继续查询 result，只有 `generation_status=completed` 且有 `video_urls` 才交付视频。超时或结果未知时先查询，不重新创建付费任务。视频优先原生展示，不支持时给真实视频链接。
 

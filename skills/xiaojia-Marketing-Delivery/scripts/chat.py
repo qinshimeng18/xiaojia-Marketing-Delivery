@@ -79,7 +79,7 @@ def main() -> int:
     )
     result = chat_response(result, result.get("conversation_id", args.conversation_id))
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    if result.get("status") == "running" and result.get("message"):
+    if result.get("submission_status") == "unknown" or (result.get("status") == "running" and result.get("message")):
         return 2
     return 0 if result.get("status") in {"accepted", "running", "input_required", "completed"} else 1
 
