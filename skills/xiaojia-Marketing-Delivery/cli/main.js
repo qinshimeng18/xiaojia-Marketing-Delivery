@@ -23,8 +23,9 @@ const HELP = `小加 CLI — 原有 Skill / OpenAPI 的轻量命令行封装
   xiaojia upload-image FILE              上传本地原图到 COS
   xiaojia image-result JOB_ID            查询已有图片任务
   xiaojia preview HTTPS_URL              显示已有图片，不重新生成
+  xiaojia models                         查询账号可用模型
   xiaojia projects | skills | credits    查询资料库、技能或积分
-  xiaojia video plan "视频需求"           生成方案，暂不提交视频生成
+  xiaojia video plan "视频需求" [--video-model ID]  生成方案，暂不提交视频生成
   xiaojia video result ID                查询方案或视频结果
   xiaojia video approve ID --action ACTION --revision N --confirm
   xiaojia video reject ID --action ACTION
@@ -67,13 +68,15 @@ export async function main(argv = process.argv.slice(2)) {
     output: { type: 'string' }, download: { type: 'string' }, conversation: { type: 'string' },
     project: { type: 'string', multiple: true }, skill: { type: 'string', multiple: true },
     model: { type: 'string' }, scale: { type: 'string' }, action: { type: 'string' },
+    'video-model': { type: 'string' },
     revision: { type: 'string' }, confirm: { type: 'boolean' }, 'price-token': { type: 'string' },
   } })
   if (values.help || !positionals.length) {
     console.log(values.json ? JSON.stringify({ help: HELP }) : HELP); return
   }
   const command = positionals[0]
-  if (!['login', 'doctor', 'chat', 'chat-result', 'image', 'upload-image', 'image-result', 'preview', 'projects', 'skills', 'credits', 'video'].includes(command)) {
+  if (values['video-model'] && (command !== 'video' || positionals[1] !== 'plan')) throw new Error('--video-model 仅用于视频规划')
+  if (!['login', 'doctor', 'chat', 'chat-result', 'image', 'upload-image', 'image-result', 'preview', 'models', 'projects', 'skills', 'credits', 'video'].includes(command)) {
     throw new Error('未知命令；本地 Agent 已移除，请用 xiaojia chat "需求" 或 xiaojia --help')
   }
   const controller = new AbortController()
@@ -141,6 +144,7 @@ export async function main(argv = process.argv.slice(2)) {
       await emit(await client.uploadImage({ filename: basename(file), contentType, bytes: await readFile(file), ...options }))
       return
     }
+    if (command === 'models') { await emit(await client.listModels(options)); return }
     if (['projects', 'skills', 'credits'].includes(command)) { await emit(await client.call(command === 'credits' ? '/openapi/credits/balance' : `/openapi/${command}/list`, {}, options)); return }
     if (['chat-result', 'image-result'].includes(command)) {
       if (!positionals[1]) throw new Error('缺少任务或会话 ID')
@@ -152,14 +156,14 @@ export async function main(argv = process.argv.slice(2)) {
       const [operation, id] = positionals.slice(1)
       if (operation === 'plan') {
         if (!positionals.slice(2).join(' ').trim()) throw new Error('缺少视频需求')
-        const result = await client.chat({ videoPlan: true, message: `请生成视频方案，展示分镜和预计积分，等待我确认后再生成视频。需求：${positionals.slice(2).join(' ')}`, conversationId: values.conversation, signal: controller.signal })
-        if (result.conversation_id) {
+        const result = await client.chat({ videoPlan: true, videoModel: values['video-model'], message: `请生成视频方案，展示分镜和预计积分，等待我确认后再生成视频。需求：${positionals.slice(2).join(' ')}`, conversationId: values.conversation, signal: controller.signal })
+        if (result.conversation_id && !result.input_required && result.status !== 'error') {
           try { result.video = await client.call('/openapi/videos/result', { conversation_id: result.conversation_id }, options) } catch { /* 尚未形成视频方案时保留原始结果 */ }
         }
         await emit(result); return
       }
       if (!id) throw new Error('缺少视频会话 ID')
-      if (operation === 'result') { await emit(await client.call('/openapi/videos/result', { conversation_id: id }, options)); return }
+      if (operation === 'result') { await emit(await client.videoResult({ conversationId: id, ...options })); return }
       if (!['approve', 'reject'].includes(operation) || !values.action) throw new Error('请提供 approve/reject 及 --action')
       if (operation === 'approve' && (!values.confirm || !Number.isInteger(Number(values.revision)) || Number(values.revision) < 1)) throw new Error('批准视频会产生费用，必须提供 --revision N --confirm')
       const pending = { op: `${operation}_pending_action`, action_id: values.action }
@@ -173,20 +177,34 @@ export async function main(argv = process.argv.slice(2)) {
   }
 }
 
+function validModelQuote(value) {
+  if (typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value.trim())) value = Number(value)
+  return Number.isFinite(value) && value >= 0
+}
+
 export function humanResult(result, json) {
+  if (['ppt', 'html'].includes(result.content_type || result.branch) && result.web_url) return result.web_url
   const video = result.video || result
+  if (video.submission_status === 'unknown' || video.status === 'unknown') {
+    return ['提交结果未知，禁止重发，请查询视频结果。', video.web_url || result.web_url].filter(Boolean).join('\n')
+  }
   const confirmation = result.input_required || video.action
   if (confirmation && (confirmation.action_id || confirmation.action?.action_id || confirmation.type === 'video_confirmation')) {
     const action = { ...(confirmation.action || {}), ...confirmation }
     const conversation = result.conversation_id || video.conversation_id
-    const lines = [action.msg || action.summary || '视频方案']
+    const quote = action.quote_credits ?? action.display_estimated_credits
+    if (action.params?.creation_mode === 'code' || !validModelQuote(quote)) {
+      return result.web_url || video.web_url || '请到小加网页查看方案，暂不可批准。'
+    }
+    const lines = ['视频模型', action.msg || action.summary || '视频方案']
     if (action.summary && action.msg) lines.push(action.summary)
     if (action.old_quote_credits !== undefined) lines.push(`原报价：${action.old_quote_credits} 积分`)
-    const quote = action.quote_credits ?? action.display_estimated_credits
-    if (quote !== undefined) lines.push(`当前报价：${quote} 积分`)
+    lines.push(`当前报价：${quote} 积分`)
     if (action.revision !== undefined) lines.push(`方案版本：${action.revision}`)
     if (action.params?.script) lines.push('', action.params.script)
-    if (conversation && action.action_id && Number.isInteger(action.revision) && action.revision > 0 && !video.job_id && ['pending', undefined].includes(action.status)) {
+    if (conversation && action.action_id && Number.isInteger(action.revision) && action.revision > 0 && !video.job_id
+        && ['pending', undefined].includes(video.generation_status) && !['accepted', 'error', 'failed'].includes(video.status)
+        && ['pending', undefined].includes(action.status)) {
       const quoteArg = value => "'" + String(value).replaceAll("'", "'\\''") + "'"
       let command = `xiaojia video approve ${quoteArg(conversation)} --action ${quoteArg(action.action_id)} --revision ${action.revision} --confirm`
       if (action.price_confirmation_token) command += ` --price-token ${quoteArg(action.price_confirmation_token)}`

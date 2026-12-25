@@ -20,7 +20,7 @@ export const Config = Schema.object({
 })
 
 const SKILL_NAME = 'xiaojia-marketing-delivery'
-const SKILL_DESCRIPTION = '调用小加完整营销能力，完成营销策划、内容生成、项目资料库引用、Skill 管理、文生图、图生图和结果迭代。'
+const SKILL_DESCRIPTION = '调用小加完整营销能力，完成PPT、演示文稿、PowerPoint、slides、deck、presentation、网页、科普视频、讲解视频、数据视频、营销策划、内容生成、项目资料库引用、Skill 管理、文生图、图生图和结果迭代。'
 const SKILL_FILE_URL = new URL('./skills/xiaojia-marketing-delivery/SKILL.md', import.meta.url)
 const SKILL_RESOURCE_BASE = {
   kind: 'directory',
@@ -104,7 +104,7 @@ function buildSkillPayload(args) {
 function registerTools(ctx, client) {
   ctx.tools.register(defineTool({
     name: 'xiaojia_chat',
-    description: 'Use Xiaojia to complete a marketing task or continue an existing Xiaojia conversation. This is the primary full-capability tool.',
+    description: 'PPT/演示文稿和 HTML 网页走营销对话，完成后交付 web_url。无限画布仅给 web_url。 Use Xiaojia to complete a marketing task or continue an existing Xiaojia conversation. This is the primary full-capability tool.',
     parameters: {
       message: { type: 'string', description: 'Marketing request or revision instruction.' },
       conversation_id: { type: 'string', description: 'Existing conversation id for continued iteration.' },
@@ -279,20 +279,31 @@ function registerTools(ctx, client) {
   }))
 
   ctx.tools.register(defineTool({
+    name: 'xiaojia_models',
+    description: '查询当前账号可用模型，视频规划前核对 models.video 中的名称和 ID。',
+    parameters: {},
+    output: jsonOutput,
+    execute(args, exec) {
+      return client.listModels({ signal: exec.signal })
+    },
+  }))
+
+  ctx.tools.register(defineTool({
     name: 'xiaojia_video',
-    description: 'Plan a video, query results, or explicitly approve/reject a quoted plan. Approval requires the user to confirm the current revision and estimated credits; never invent consent.',
+    description: '实拍感、人物表演、图生视频和参考复刻用视频模型，默认最长 15 秒。超过 15 秒（含科普讲解）推荐 Seedance 2.5（4～30 秒），先用 scripts/list_models.py、xiaojia models 或插件 xiaojia_models 查询 GET /openapi/models 确认可用，再将 models.video 中的 id 传给 --video-model（插件 video_model）。代码视频最长 10 分钟，当前仅引导至 web_url 操作。展示制作方式、内容要点、时长、画幅、当前 revision 和报价（模型用 display_estimated_credits，改价卡用 quote_credits）。报价缺失只给 web_url。初始请求不算同意，用户看到报价并明确同意后才可批准一次，仅限该 action_id + revision。版本或价格变化须重新展示并确认。unknown、超时或断线只查询，禁止重发。 批准需 confirmed=true。',
     parameters: {
       operation: { type: 'string', required: true, enum: ['plan', 'result', 'approve', 'reject'] },
       message: { type: 'string' }, conversation_id: { type: 'string' },
+      video_model: { type: 'string', description: '仅 plan，使用模型目录 ID。' },
       action_id: { type: 'string' }, revision: { type: 'integer' },
       confirmed: { type: 'boolean', description: 'Only true after the user explicitly confirms this plan and cost.' },
       price_confirmation_token: { type: 'string' },
     },
     output: jsonOutput,
     execute(args, exec) {
-      if (args.operation === 'plan') return client.chat({ videoPlan: true, message: `请生成视频方案并展示预计积分，等待用户确认后生成。需求：${requireText(args.message, 'message')}`, conversationId: args.conversation_id, signal: exec.signal })
+      if (args.operation === 'plan') return client.chat({ videoPlan: true, videoModel: args.video_model, message: `请生成视频方案并展示预计积分，等待用户确认后生成。需求：${requireText(args.message, 'message')}`, conversationId: args.conversation_id, signal: exec.signal })
       const conversation_id = requireText(args.conversation_id, 'conversation_id')
-      if (args.operation === 'result') return client.request('/openapi/videos/result', { conversation_id }, { signal: exec.signal })
+      if (args.operation === 'result') return client.videoResult({ conversationId: conversation_id, signal: exec.signal })
       if (!['approve', 'reject'].includes(args.operation)) throw new Error('Unsupported video operation')
       if (args.operation === 'approve' && (args.confirmed !== true || !Number.isInteger(args.revision) || args.revision < 1)) throw new Error('Video approval requires explicit user confirmation and the current revision.')
       const pending_action = { op: `${args.operation}_pending_action`, action_id: requireText(args.action_id, 'action_id') }

@@ -2,14 +2,16 @@
 """视频方案/批准/拒绝/结果；生成仍由既有小加 Agent 执行。"""
 import argparse
 import json
+from http.client import IncompleteRead
 from urllib.error import HTTPError, URLError
 
-from _common import build_request, get_api_key, get_default_timeout, open_json, openapi_upload_image
+from _common import build_marketing_conversation_url, build_request, get_api_key, get_default_timeout, open_json, openapi_upload_image
 
 
 def main():
     parser = argparse.ArgumentParser(description="小加视频生成：先方案，明确确认后付费生成")
     parser.add_argument("operation", choices=["plan", "result", "approve", "reject"])
+    parser.add_argument("--video-model", help="仅 plan，使用 /openapi/models 中的视频模型 ID")
     parser.add_argument("--message", default="")
     parser.add_argument("--image-file", action="append", default=[], help="方案参考图，可重复传入")
     parser.add_argument("--conversation-id", default="")
@@ -19,12 +21,16 @@ def main():
     parser.add_argument("--price-token", default="")
     parser.add_argument("--timeout", type=int, default=get_default_timeout())
     args = parser.parse_args()
+    if args.video_model and args.operation != "plan":
+        parser.error("--video-model 只用于 plan")
     if args.image_file and args.operation != "plan":
         parser.error("--image-file 只用于 plan")
     if args.operation == "plan":
         if not args.message.strip():
             parser.error("plan 需要 --message")
         payload = {"message": f"请生成视频方案，展示分镜和预计积分，等待确认后再生成视频。需求：{args.message}", "video_plan": True, "stream": False}
+        if args.video_model and args.video_model.strip():
+            payload["video_model"] = args.video_model.strip()
         if args.conversation_id:
             payload["conversation_id"] = args.conversation_id
         if len(args.image_file) > 9:
@@ -58,10 +64,12 @@ def main():
             path = "/openapi/agent/chat_stream"
         request = build_request(path, payload, get_api_key(timeout=args.timeout))
         try:
-            result = open_json(request, timeout=args.timeout)
+            result = open_json(request, timeout=args.timeout, propagate_disconnect=args.operation == "approve")
+            if args.operation == "approve" and (not isinstance(result, dict) or not result.get("status")):
+                raise ConnectionError("批准响应缺少状态")
         except HTTPError:
             raise
-        except (TimeoutError, URLError, ConnectionError):
+        except (TimeoutError, URLError, ConnectionError, IncompleteRead, UnicodeDecodeError, json.JSONDecodeError):
             if args.operation != "approve":
                 raise
             result = {
@@ -69,6 +77,9 @@ def main():
                 "conversation_id": args.conversation_id, "action_id": args.action_id,
                 "message": "批准响应超时或连接中断，请查询视频结果，不要重复批准。",
             }
+    conversation = result.get("conversation_id") or args.conversation_id
+    if conversation and not result.get("web_url"):
+        result["web_url"] = build_marketing_conversation_url(conversation)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     if result.get("status") == "pending":
         return 2

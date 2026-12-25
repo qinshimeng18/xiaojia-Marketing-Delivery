@@ -138,7 +138,19 @@ test('video approval network timeout is unknown pending, not failed or retried',
   assert.equal(result.status, 'pending')
   assert.equal(result.submission_status, 'unknown')
   assert.equal(result.conversation_id, 'c1')
+  assert.match(result.web_url, /conversation_id=c1$/)
   assert.equal(calls, 1)
   client.fetchImpl = async () => jsonResponse({ status: 'error', message: 'forbidden' }, 403)
   await assert.rejects(client.approveVideo({ conversationId: 'c1', actionId: 'a1', revision: 1 }), /forbidden/)
+})
+
+test('网关异常和截断的批准响应只返回未知结果及网页', async () => {
+  for (const response of [new Response('{'), new Response(''), jsonResponse({}, 502), new Response('断线', { status: 503 }), jsonResponse({}, 504)]) {
+    const calls = []
+    const client = new XiaojiaClient({ apiKey: 'test', fetchImpl: queuedFetch([response], calls) })
+    const result = await client.approveVideo({ conversationId: 'c', actionId: 'a', revision: 2 })
+    assert.equal(result.submission_status, 'unknown')
+    assert.match(result.web_url, /conversation_id=c$/)
+    assert.equal(calls.length, 1)
+  }
 })

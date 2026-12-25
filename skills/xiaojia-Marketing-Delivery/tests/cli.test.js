@@ -121,6 +121,7 @@ test('CLI 直接调用图片/对话/视频 API，不运行本地 Agent、不写�
     calls.push({ path: req.url, body: JSON.parse(raw || '{}') })
     res.setHeader('Content-Type', 'application/json')
     const responses = {
+      '/openapi/models': { models: { video: [{ id: 'm1' }] } },
       '/openapi/images/generate': { status: 'ok', generation_status: 'completed', picture_urls: [url] },
       '/openapi/agent/chat_submit': { status: 'accepted', conversation_id: 'c1' },
       '/openapi/agent/chat_result': { status: 'completed', conversation_id: 'c1', text: '服务端结果' },
@@ -132,6 +133,8 @@ test('CLI 直接调用图片/对话/视频 API，不运行本地 Agent、不写�
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(() => new Promise(resolve => server.close(resolve)))
   const env = { HOME: home, XIAOJIA_BASE_URL: `http://127.0.0.1:${server.address().port}`, XIAOJIA_API_KEY: 'test-only' }
+  const models = await runCLI(['models', '--json'], env)
+  assert.equal(JSON.parse(models.stdout).models.video[0].id, 'm1')
   const image = await runCLI(['image', '小猫', '--json'], env)
   assert.equal(image.code, 0, image.stderr)
   assert.equal(image.stderr, '')
@@ -141,8 +144,9 @@ test('CLI 直接调用图片/对话/视频 API，不运行本地 Agent、不写�
   assert.equal(chat.code, 0, chat.stderr)
   assert.match(chat.stdout, /服务端结果/)
   assert.deepEqual(calls.find(call => call.path.endsWith('chat_submit')).body, { message: 'hello', conversation_id: 'c1', project_id: ['p1'], skill_id: ['s1'] })
-  const plan = await runCLI(['video', 'plan', '宣传视频', '--json'], env)
+  const plan = await runCLI(['video', 'plan', '宣传视频', '--video-model', 'm1', '--json'], env)
   assert.equal(plan.code, 0, plan.stderr)
+  assert.equal(calls.find(call => call.path.endsWith('chat_stream')).body.video_model, 'm1')
   assert.equal(calls.find(call => call.path.endsWith('chat_stream')).body.video_plan, true)
   const before = calls.length
   assert.equal((await runCLI(['video', 'approve', 'v1', '--action', 'a1', '--json'], env)).code, 1)
@@ -210,5 +214,23 @@ test('已提交与结果未知均提示查询，不提示重新批准', () => {
     const output = humanResult({ status, conversation_id: 'c1' }, '')
     assert.match(output, /xiaojia video result/)
     assert.doesNotMatch(output, /video approve/)
+  }
+})
+
+test('缺报价只提供网页，零积分仍是有效报价', () => {
+  const result = { conversation_id: 'c', web_url: 'https://example.org', action: { action_id: 'a', revision: 2 } }
+  assert.equal(humanResult(result, ''), result.web_url)
+  result.action.display_estimated_credits = 0
+  assert.match(humanResult(result, ''), /--revision 2 --confirm/)
+})
+
+test('异常报价和非待批状态均不提供批准命令', () => {
+  const action = { action_id: 'a', revision: 1, display_estimated_credits: 10 }
+  const result = { conversation_id: 'c', action, web_url: 'https://example.org' }
+  for (const value of [-1, {}, '未知', '-2', true, 'Infinity']) {
+    assert.equal(humanResult({ ...result, action: { ...action, display_estimated_credits: value } }, ''), result.web_url)
+  }
+  for (const state of [{ submission_status: 'unknown' }, { generation_status: 'running' }, { generation_status: 'failed' }]) {
+    assert.doesNotMatch(humanResult({ ...result, ...state }, ''), /approve/)
   }
 })
