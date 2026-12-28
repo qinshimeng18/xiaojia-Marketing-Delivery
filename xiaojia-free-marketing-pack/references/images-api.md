@@ -39,7 +39,7 @@ Content-Type: application/json
 
 API Key 由小加后端签发并绑定真实用户。已有小加登录态时，可调用 `POST /openapi/key/create`（如 `{"name":"Creator Studio 接入"}`）创建常规 Key；也可通过 技能 登录流程获取。该 Key 供客户后端调用 OpenAPI，不是腾讯云密钥；浏览器直传 COS 只使用服务端为本次文件签发的临时上传凭证。种草查询专用 Key 不支持此接口。同一账号的 Key 共用上传限流和素材归属，不会自动区分客户平台的终端用户。
 
-使用 `python3 scripts/upload_image.py --file /path/to/reference.png` 直传 COS。只传用户明确指定的 PNG、JPEG 或 WebP 真实绝对路径（普通文件，最多 10 MiB，不含符号链接），由宿主逐次确认读取和上传。未获批准或宿主无审批能力时停止读取，请用户提供已上传的小加图片 URL。
+使用 `python3 scripts/upload_image.py --file /path/to/reference.png` 直传 COS。仅上传用户明确指定并授权使用的 PNG、JPEG 或 WebP 普通文件，最大 10 MiB。可用绝对路径或相对当前工作目录的路径，图片本身不能是符号链接。COS PUT 独立超时为 150 秒加文件大小除以 256 KiB/s。结果不明时用返回的 upload_id 调用 /openapi/images/upload_complete 核对，勿自动重传。
 
 所有业务接口统一先上传、确认取得 URL，再提交 URL 或指定的上传 ID。禁止向接口传 Base64/data URI 文件正文；不调用旧 `POST /openapi/images/upload`、`POST /openapi/skills/upload_thumbnail`，不在技能创建中传 `thumbnail_file_data` / `file_data`。旧服务或工具仍保留这些兼容能力时，也不得以此作为本 Skill 的上传方式。
 

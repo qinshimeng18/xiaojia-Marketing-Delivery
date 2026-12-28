@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import os
+import stat
 from pathlib import Path
 import re
 import sys
@@ -9,6 +10,8 @@ from http.client import IncompleteRead
 import tempfile
 import urllib.error
 import urllib.request
+
+from _rate_limit import rate_limit_message
 
 
 DEFAULT_TIMEOUT = 300
@@ -307,6 +310,8 @@ def open_json(request: urllib.request.Request, timeout: int, *, propagate_discon
         with urllib.request.urlopen(request, timeout=timeout) as response:
             body = response.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
+        if exc.code == 429:
+            raise SystemExit(rate_limit_message(exc)) from None
         if propagate_disconnect and exc.code == 404 and request.full_url.endswith("/videos/result"):
             raise
         if propagate_disconnect and exc.code in (502, 503, 504):
@@ -370,12 +375,15 @@ def detect_image_content_type(file_data: bytes, file_name: str = "") -> str:
 
 def read_local_image_file(image_file: str, field_name: str = "--file") -> tuple[Path, bytes, str]:
     image_path = Path(str(image_file or "").strip()).expanduser()
-    if not image_path.is_absolute() or any(p.is_symlink() for p in (image_path, *image_path.parents)):
-        raise SystemExit(f"{field_name} must be an absolute path without symlinks.")
+    if image_path.is_symlink():
+        raise SystemExit(f"{field_name} cannot be a symbolic link.")
     if not image_path.is_file():
         raise SystemExit(f"{field_name} does not exist: {image_path}")
     try:
-        with image_path.open("rb") as source:
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        with os.fdopen(os.open(image_path, flags), "rb") as source:
+            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                raise SystemExit(f"{field_name} must be a regular file.")
             file_data = source.read(IMAGE_UPLOAD_MAX_BYTES + 1)
     except OSError as exc:
         raise SystemExit(f"Failed to read {field_name}: {exc}") from exc
@@ -416,12 +424,12 @@ def openapi_delete_skill(skill_id: str, timeout: int = DEFAULT_TIMEOUT) -> dict:
 def openapi_generate_image(payload: dict, timeout: int = DEFAULT_TIMEOUT) -> dict:
     return open_json(
         build_request("/openapi/images/generate", payload, get_api_key(timeout=timeout)),
-        timeout=timeout,
+        timeout=timeout, propagate_disconnect=True,
     )
 
 
-def openapi_upload_image(image_file: str, timeout: int = DEFAULT_TIMEOUT) -> dict:
-    image_path, file_data, content_type = read_local_image_file(image_file, field_name="--image-file")
+def openapi_upload_image(image_file: str, timeout: int = DEFAULT_TIMEOUT, *, field_name="--image-file") -> dict:
+    image_path, file_data, content_type = read_local_image_file(image_file, field_name=field_name)
     if len(file_data) > IMAGE_UPLOAD_MAX_BYTES:
         raise SystemExit("Reference image cannot exceed 10 MiB.")
     api_key = get_api_key(timeout=timeout)
@@ -438,13 +446,15 @@ def openapi_upload_image(image_file: str, timeout: int = DEFAULT_TIMEOUT) -> dic
     put = urllib.request.Request(
         issued["upload_url"], data=file_data, headers=issued["headers"], method="PUT",
     )
+    check = f"请用 upload_id={issued['upload_id']} 调用 /openapi/images/upload_complete 核对，勿自动重传。"
     try:
-        with urllib.request.urlopen(put, timeout=timeout):
+        with urllib.request.urlopen(put, timeout=150 + len(file_data) / (256 * 1024)):
             pass
     except urllib.error.HTTPError as exc:
-        raise SystemExit(f"COS rejected the image upload (HTTP {exc.code}).") from None
-    except urllib.error.URLError:
-        raise SystemExit("Could not complete the image upload to COS.") from None
+        reason = rate_limit_message(exc) if exc.code == 429 else f"HTTP {exc.code}"
+        raise SystemExit(f"COS 上传失败，{reason}。{check}") from None
+    except (OSError, IncompleteRead):
+        raise SystemExit(f"COS 上传结果未知。{check}") from None
 
     confirmed = open_json(
         build_request("/openapi/images/upload_complete", {"upload_id": issued["upload_id"]}, api_key),
@@ -718,6 +728,8 @@ def stream_chat(payload, api_key, timeout):
                         result["web_url"] = build_marketing_conversation_url(cid)
                     return result
     except urllib.error.HTTPError as exc:
+        if exc.code == 429:
+            raise SystemExit(rate_limit_message(exc)) from None
         if exc.code in (502, 503, 504):
             return unknown_chat(cid)
         raise SystemExit(f"请求失败 HTTP {exc.code}") from exc

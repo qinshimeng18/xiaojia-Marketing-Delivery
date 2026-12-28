@@ -163,7 +163,7 @@ class Audit(unittest.TestCase):
                 scheduled_tasks.main()
             send.assert_not_called()
             for operation in ['pause','resume','detail','delete']:
-                with patch('sys.argv',['tasks',operation,'ast_1']+(['--confirm'] if operation=='delete' else [])):
+                with patch('sys.argv',['tasks',operation,'ast_1']+(['--confirm'] if operation in ('delete', 'resume') else [])):
                     scheduled_tasks.main()
                     self.assertEqual(json.loads(send.call_args.args[0].data),{'task_id':'ast_1'})
                     self.assertTrue(send.call_args.args[0].full_url.endswith('/scheduled_tasks/'+operation))

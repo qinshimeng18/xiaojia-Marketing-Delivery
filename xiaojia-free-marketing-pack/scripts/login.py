@@ -2,6 +2,7 @@
 """分步登录，不向宿主返回 API Key。"""
 import argparse
 import json
+import sys
 from urllib.parse import urlencode
 
 from _openapi_common import (_candidate_config_paths, get_api_key, get_base_url, get_login_result,
@@ -11,6 +12,8 @@ from _openapi_common import (_candidate_config_paths, get_api_key, get_base_url,
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=["check", "start", "status"])
+    if any(arg.split("=")[0] == "--login-token" for arg in sys.argv[1:]):
+        parser.error("1.2.0 已改为本机保存授权状态。请重新运行 login.py start，授权后运行 login.py status。")
     op = parser.parse_args().operation
     path = _candidate_config_paths()[0].with_suffix(".pending.json")
     if op == "check":

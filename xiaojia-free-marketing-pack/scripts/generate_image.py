@@ -6,6 +6,7 @@ import uuid
 from pathlib import Path
 
 from _openapi_common import (
+    CHAT_DISCONNECT,
     get_default_timeout,
     openapi_generate_image,
     openapi_image_result,
@@ -143,10 +144,25 @@ def main() -> int:
     args = parser.parse_args()
 
     request_timeout = min(max(args.timeout, 1), 20)
-    upload_timeout = min(max(args.timeout, 1), 60)
-    image_urls = resolve_reference_image_urls(args, timeout=upload_timeout)
+    image_urls = resolve_reference_image_urls(args, timeout=request_timeout)
     payload = build_payload(args, image_urls=image_urls)
-    result = openapi_generate_image(payload, timeout=request_timeout)
+    try:
+        result = openapi_generate_image(payload, timeout=request_timeout)
+    except CHAT_DISCONNECT:
+        result = None
+    if not isinstance(result, dict) or not result.get("status"):
+        unknown = {
+            "status": "pending", "submission_status": "unknown",
+            "idempotency_key": payload["idempotency_key"],
+            "message": "提交结果未知，可能已扣费。先按提交时间和内容核对小加历史记录，不要自动重发。"
+                       "确需重试时复用原 --idempotency-key 和全部参数，参考图复用 --image-url，不要重新上传。",
+        }
+        if image_urls:
+            unknown["image_urls"] = image_urls
+        if args.conversation_id:
+            unknown["conversation_id"] = args.conversation_id
+        print(json.dumps(unknown, ensure_ascii=False))
+        return 2
     if not args.no_wait and result.get("status") == "ok":
         job_id = str(result.get("job_id") or "").strip()
         generation_status = str(result.get("generation_status") or "").lower()

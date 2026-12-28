@@ -46,7 +46,7 @@ def main() -> int:
         "client_id": config.get("client_id") or get_client_id(),
         "source": config.get("source") or get_source(),
         "base_url": get_base_url(),
-        "pack_version": config.get("pack_version") or get_pack_version(),
+        "pack_version": get_pack_version(),
         "config_path": str(CONFIG_PATH),
         "env": CLIENT_ID_ENV_NAME,
     }

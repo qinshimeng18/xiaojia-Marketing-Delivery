@@ -5,6 +5,8 @@ from pathlib import Path
 import sys
 import urllib.error
 import urllib.request
+
+from _rate_limit import rate_limit_message
 import uuid
 
 
@@ -88,9 +90,7 @@ def get_source() -> str:
 
 
 def get_pack_version() -> str:
-    return str(
-        os.environ.get(PACK_VERSION_ENV_NAME, "") or load_config().get("pack_version") or DEFAULT_PACK_VERSION
-    ).strip()
+    return os.environ.get(PACK_VERSION_ENV_NAME, "").strip() or DEFAULT_PACK_VERSION
 
 
 def create_client_id() -> str:
@@ -148,6 +148,8 @@ def open_json(request: urllib.request.Request, timeout: int | None = None) -> di
         with urllib.request.urlopen(request, timeout=timeout or get_timeout()) as response:
             body = response.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
+        if exc.code == 429:
+            raise SystemExit(rate_limit_message(exc)) from None
         error_body = exc.read().decode("utf-8", errors="replace")
         print(error_body or str(exc), file=sys.stderr)
         raise SystemExit(1)

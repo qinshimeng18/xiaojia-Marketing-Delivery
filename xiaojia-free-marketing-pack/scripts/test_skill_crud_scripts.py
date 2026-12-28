@@ -75,18 +75,21 @@ class SkillCrudScriptTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 create_skill.main()
 
-    def test_local_image_rejects_links_relative_paths_and_fake_extensions(self):
+    def test_local_image_rejects_links_and_fake_extensions(self):
         with TemporaryDirectory() as tmp:
-            image = Path(tmp).resolve() / "cover.png"
+            image = Path(tmp) / "cover.png"
             image.write_bytes(b"not an image")
             link = image.with_name("link.png")
             link.symlink_to(image)
             with self.assertRaises(SystemExit):
                 _openapi_common.read_local_image_file(str(image))
             image.write_bytes(PNG_BYTES)
-            for path in [str(link), "cover.png"]:
-                with self.assertRaises(SystemExit):
-                    _openapi_common.read_local_image_file(path)
+            with self.assertRaises(SystemExit):
+                _openapi_common.read_local_image_file(str(link))
+            parent = image.parent / "alias"
+            parent.symlink_to(image.parent, target_is_directory=True)
+            for path in [str(parent / image.name), os.path.relpath(image)]:
+                self.assertEqual(_openapi_common.read_local_image_file(path)[1], PNG_BYTES)
 
     def test_update_skill_requires_a_field_besides_skill_id(self):
         args = SimpleNamespace(
@@ -222,7 +225,7 @@ class SkillCrudScriptTests(unittest.TestCase):
 
     def test_generate_image_main_uploads_local_reference_before_submit(self):
         with TemporaryDirectory() as tmp_dir:
-            image_path = Path(tmp_dir).resolve() / "reference.png"
+            image_path = Path(tmp_dir) / "reference.png"
             image_path.write_bytes(PNG_BYTES)
             argv = [
                 "generate_image.py",
@@ -259,7 +262,7 @@ class SkillCrudScriptTests(unittest.TestCase):
 
     def test_generate_image_main_stops_when_reference_upload_fails(self):
         with TemporaryDirectory() as tmp_dir:
-            image_path = Path(tmp_dir).resolve() / "reference.png"
+            image_path = Path(tmp_dir) / "reference.png"
             image_path.write_bytes(PNG_BYTES)
             argv = [
                 "generate_image.py",
@@ -349,7 +352,7 @@ class SkillCrudScriptTests(unittest.TestCase):
         }
         confirmed = {"status": "ok", "upload_id": "upload-1", "url": "https://cdn.example.invalid/image.png"}
         with TemporaryDirectory() as tmp_dir:
-            path = Path(tmp_dir).resolve() / "reference.png"
+            path = Path(tmp_dir) / "reference.png"
             path.write_bytes(PNG_BYTES)
             with patch.object(_openapi_common, "get_api_key", return_value="secret"), patch.object(
                 _openapi_common, "open_json", side_effect=[issued, confirmed],
@@ -370,7 +373,7 @@ class SkillCrudScriptTests(unittest.TestCase):
     def test_openapi_skill_helpers_use_expected_endpoints(self):
         captured = []
 
-        def fake_open_json(request, timeout):
+        def fake_open_json(request, timeout, **kwargs):
             captured.append(
                 {
                     "url": request.full_url,

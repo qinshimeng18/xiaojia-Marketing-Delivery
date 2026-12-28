@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import json
+import sys
 
 from _openapi_common import (
     get_default_timeout,
@@ -71,6 +72,8 @@ def main() -> int:
         default=get_default_timeout(),
         help="HTTP timeout in seconds. Defaults to env/local config or 300.",
     )
+    if any(arg.split("=")[0] == "--thumbnail-file" for arg in sys.argv[1:]):
+        parser.error("请先用 upload_image.py --file FILE 上传封面，再用 --thumbnail URL 创建技能。")
     args = parser.parse_args()
 
     result = openapi_create_skill(build_payload(args), timeout=args.timeout)

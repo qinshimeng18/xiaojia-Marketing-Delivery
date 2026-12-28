@@ -4,7 +4,7 @@
 
 ## OpenAPI 接入
 
-不得轮询积分接口。只用对应的任务结果接口检查进度。
+收到 HTTP 429 时按 Retry-After 提示等待，未给出等待时间时稍后再查，不自动重试。不得轮询积分接口。只用对应的任务结果接口检查进度。
 
 按任务需要读取对应文档：
 
@@ -23,14 +23,14 @@
 
 ## 登录与任务选择
 
-- PPT、网页和科普视频需求过短时先问清主题、受众、页数或时长。提交前说明规划本身可能扣积分（含参考图），生图直接扣费。团队空间默认使用团队积分，报价时说明付款方，不确定时先核实。用户不想引用资料库时在需求中明确写出，不能保证完全关闭自动参考。
+- PPT、网页和科普视频需求过短时先问清主题、受众、页数或时长。提交前说明规划本身可能扣积分（含参考图），用户明确要求生成某一张图片时，先告知会扣积分即可，无需再次确认。助手主动提议生图、批量生成多张图片或恢复定时任务时，先说明费用并获得用户明确同意。团队空间默认使用团队积分，报价时说明付款方，不确定时先核实。用户不想引用资料库时在需求中明确写出，不能保证完全关闭自动参考。
 - 定时任务会持续扣费。创建前说明频率和费用，用户明确同意才在对话中创建。拿到 scheduled_tasks 后交付标题、task_id、状态、下次执行时间（北京时间）和 web_url。即使后续报错也要先说明已建任务，禁止重复创建。
-- 使用 `python3 scripts/scheduled_tasks.py` 管理本人任务。list 分页，detail 查看详情，pause 暂停，resume 恢复前告知后续费用。删除不可恢复，先核对并展示具体任务 ID 和标题，用户明确确认删除该任务后才可用 delete 和 `--confirm`。超时只查详情。上传文档或视频附件、停止当前制作、回答制作提问请到网页。
+- 使用 `python3 scripts/scheduled_tasks.py` 管理本人任务。list 分页，detail 查看详情，pause 暂停，resume 恢复前展示具体任务和后续费用，用户明确同意后才可使用 `--confirm`。删除不可恢复，先核对并展示具体任务 ID 和标题，用户明确确认删除该任务后才可用 delete 和 `--confirm`。写操作返回 `submission_status=unknown` 时只查详情，不重发。上传文档或视频附件、停止当前制作、回答制作提问请到网页。
 - files 逐项交付 name 和 url，自有 COS 链接 5 分钟过期，请及时下载，过期后重新查询最新轮次。不要把签名链接写入日志。积分不足时保留已交付内容，说明 credits_current、credits_required。仅 can_top_up=true 时展示 jump_info.action_list 引导，不代用户付款。成员月度额度不足联系团队管理员。
 - status=input_required 且 input_required.type=video_confirmation 时直接使用公开确认卡，保留最新 revision 和改价令牌，不重复取卡。
 - 正文提到附件却没有文件时给 web_url，不得声称已交付。agent_pending_action 即使标为 completed 也不是成品，转查视频公开确认单，非视频确认去网页处理。超时只凭会话 ID 续查，禁止重发。
 - 对话或视频规划提交超时、断线（`submission_status=unknown`）时明确告知用户结果未知，可能已扣费，不要重发。已有 conversation_id 时提供该 ID，用 python3 scripts/chat_result.py --conversation-id ID 核对本轮内容，不能以旧回复判定成功。未收到 ID 时说明无法直接查询，请用户到小加网页版历史会话按提交时间和内容核实。
-- 对话和规划可用 --image-file 直传参考图，--billing-mode personal 或 --billing-mode team --team-id ID 指定付款方。
+- 对话 `chat.py` 和视频规划 `video.py plan` 可用 `--language` 指定语言、`--text-model` 指定文本模型、`--image-model` 指定图片模型、`--reference-conversation-id` 引用历史会话（可重复）。可用 --image-file 直传参考图，--billing-mode personal 或 --billing-mode team --team-id ID 指定付款方。
 
 1. 先静默完成登录检查，不要把登录状态确认问题抛给用户；如果登录检查通过，直接继续后续营销任务，不要再和用户确认登录；如果登录检查失败或确认未登录，再进入登录流程
 2. 运行 `python3 scripts/login.py check` 检查本地配置。缺少凭据或 invalid_api_key 时运行 `python3 scripts/login.py start`，立即给用户登录链接，再用 `python3 scripts/login.py status` 单次查询。用户不需要自己准备任何环境变量，也不需要自己准备 API key。登录后自动创建需要的 API key，写入权限 600 的本地配置。
@@ -69,7 +69,7 @@ PPT/演示文稿和 HTML 网页走营销对话。按 result.components 列出 PP
 - 视频需求一律走 `scripts/video.py`，不走 `chat.py`。使用 `scripts/video.py plan --message "需求"` 请求视频方案，保存返回的 `conversation_id`；若未直接收到确认卡，用 `chat_result.py` 续查，必要时用 `video.py result --conversation-id ID` 读取方案。
 - 视频模型将 `action.summary`、分镜、`display_estimated_credits` 和 `revision` 交给用户。方案完成不等于视频完成；视频仅在用户明确确认后批准。
 - 本地视频参考图使用 `video.py plan --image-file /absolute/path/reference.png`，可重复传入。脚本直传并确认后将 `upload_id` 交给视频方案接口，模型的实际参考图上限仍生效。
-- 确认后调用 `video.py approve --conversation-id ID --action-id ACTION --revision N --confirm`。不得由 Agent 自行代替用户确认费用；价格或 revision 变化后重新展示并确认。
+- 确认后调用 `video.py approve --conversation-id ID --action-id ACTION --revision N --confirm`。不得由 Agent 自行代替用户确认费用；价格或 revision 变化后重新展示并确认。改价卡使用最新 action 和 revision，批准命令追加 `--price-token TOKEN`，TOKEN 取自本次 `price_confirmation_token`。
 - 用户拒绝时使用 `video.py reject --conversation-id ID --action-id ACTION`；修改方案通过原会话发送新需求，不编辑派生字段。
 - 用 `video.py result --conversation-id ID --action-id ACTION` 查询。仅当 `generation_status=completed` 且有 `video_urls` 时交付视频；`executing/pending/running/queued` 不是失败。超时、断线或提交结果未知时先查询，不重复批准或创建付费任务。
 - 优先使用宿主的原生视频展示能力；不支持时交付视频链接及网页版会话链接，不用脚本文案冒充生成视频。
@@ -101,6 +101,16 @@ PPT/演示文稿和 HTML 网页走营销对话。按 result.components 列出 PP
 - 图文笔记正文通常在 `result.result.components[].data.content`
 
 ## 命令示例
+
+定时任务通过对话创建。管理时把任务 ID 作为位置参数传入，恢复和删除命令仅在分别获得同意后执行。
+
+```bash
+python3 scripts/scheduled_tasks.py list --limit 20 --offset 0
+python3 scripts/scheduled_tasks.py detail TASK_ID
+python3 scripts/scheduled_tasks.py pause TASK_ID
+python3 scripts/scheduled_tasks.py resume TASK_ID --confirm
+python3 scripts/scheduled_tasks.py delete TASK_ID --confirm
+```
 
 List projects:
 
@@ -178,7 +188,7 @@ python3 "scripts/sync_wechat_draft.py" \
 
 If the conversation contains multiple articles, add `--component-index 2`. If multiple official accounts are bound, add `--authorizer-appid wx_xxx` after the user chooses one.
 
-Generate an image directly:
+直接生图前遵守上面的扣费约定。每个新请求使用不同的幂等键，可由脚本自动生成。若返回 `submission_status=unknown`，先核对历史记录，禁止自动重发或换键重试。确需重试时用 `--idempotency-key` 传回原值，保持全部参数一致。有参考图时按原顺序用 `--image-url` 传回 `image_urls`，不得重新上传。
 
 ```bash
 python3 "scripts/generate_image.py" \
@@ -203,7 +213,7 @@ OpenAPI 上传原图的使用截止时间见确认结果 `storage_expires_at`，
 
 旧服务缺少 `storage_expires_at` 时，只把本次新上传 URL 用于当前任务；已有旧 URL 无法确认期限则重新上传，不把缺少字段当成永久有效。
 
-所有本地图片（含技能封面）必须先按上述流程上传并确认，再向业务接口传 URL 或该接口要求的上传 ID。禁止向 OpenAPI 传 Base64/data URI 文件正文；不要调用旧 `images/upload`、`skills/upload_thumbnail`，不要传 `thumbnail_file_data` / `file_data` 或使用 `create_skill.py --thumbnail-file`。即使工具 schema 仍保留这些兼容参数也不得使用。只传用户明确指定的 PNG、JPEG 或 WebP 真实绝对路径（普通文件，最多 10 MiB，不含符号链接），由宿主逐次确认读取和上传。未获批准或宿主无审批能力时停止读取，请用户提供已上传的小加图片 URL。技能创建、更新传 `thumbnail` URL，实际封面以技能接口返回的 `data.thumbnail` 为准。`generate_image.py --image-file` 在客户端先直传再传 URL，仍可使用。
+所有本地图片（含技能封面）必须先按上述流程上传并确认，再向业务接口传 URL 或该接口要求的上传 ID。禁止向 OpenAPI 传 Base64/data URI 文件正文；不要调用旧 `images/upload`、`skills/upload_thumbnail`，不要传 `thumbnail_file_data` / `file_data` 或使用 `create_skill.py --thumbnail-file`。即使工具 schema 仍保留这些兼容参数也不得使用。仅上传用户明确指定并授权使用的 PNG、JPEG 或 WebP 普通文件，最大 10 MiB。可用绝对路径或相对当前工作目录的路径，图片本身不能是符号链接。COS PUT 独立超时为 150 秒加文件大小除以 256 KiB/s。结果不明时用返回的 upload_id 调用 /openapi/images/upload_complete 核对，勿自动重传。技能创建、更新传 `thumbnail` URL，实际封面以技能接口返回的 `data.thumbnail` 为准。`generate_image.py --image-file` 在客户端先直传再传 URL，仍可使用。
 
 默认生图模型是 `image-2`；普通供应商失败后自动降级到 `image-flash`，再失败降级到 `doubao-5.0`。内容审核失败沿用项目通用策略，提前尝试豆包一次，豆包仍失败则终止。
 脚本默认先调用线上同源的 AI 提示词增强，再提交生图；只有用户明确要求原词直出时才加 `--raw-prompt`。同一次重试应复用 `--idempotency-key`，避免重复提交和重复预占积分。
