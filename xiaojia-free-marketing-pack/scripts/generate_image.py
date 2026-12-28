@@ -16,7 +16,7 @@ from _openapi_common import (
 MODEL_CHOICES = {
     "image-flash": "google/gemini-3.1-flash-image-preview",
     "image-2": "apimart-gpt-image-2",
-    "doubao-5.0": "doubao-seedream-5-5-261028",
+    "doubao-5.0": "doubao-seedream-5-0-260128",
 }
 DEFAULT_MODEL = "image-2"
 MAX_REFERENCE_IMAGES = 14

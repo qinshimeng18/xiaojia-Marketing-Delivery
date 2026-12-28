@@ -1,4 +1,8 @@
-# 小加同学
+# 小加同学 1.2.0
+
+登录后可以制作并导出 PPT、生成网页、用动画讲解科普知识，也可以查询模型和管理定时任务。回复中的文件请及时下载。视频规划可能消耗积分，代码视频须先展示积分区间、预占、扣费上限和计费说明，用户同意后再制作。
+
+使用 Python 3.10 或更高版本。在技能目录运行 `python3 scripts/login.py check`，已有账号沿用 `~/.workbuddy/skills/xiaojia-openapi-chat.json`。仅在需要登录时运行 `python3 scripts/login.py start`，打开链接授权后用 `python3 scripts/login.py status` 查询。
 
 给 WorkBuddy 和 AI Agent 使用的小加同学营销创作技能。
 
@@ -48,7 +52,7 @@ python3 scripts/poster_screenshot.py --content "把周末过成值得发光的�
 ## AI 调用约定
 
 - 直接运行脚本，不需要手写 curl。
-- 需要指定服务地址时，任一脚本都可以加 `--base-url "https://justailab.com"`。
+- 需要指定服务地址时，免费脚本都可以加 `--base-url "https://justailab.com"`。
 - 后续脚本会自动读取保存的 `base_url` 和 `client_id`。
 - 默认输出 ASCII-safe JSON，`\uXXXX` 不是乱码；需要直接显示中文时设置 `XIAOJIA_FREE_UNICODE_OUTPUT=1`。
 - `skill_ideas.py` 的结果不是普通推荐列表；AI 应把返回的 skill 转成内容角度、结构、表达策略或检查点，再用于创作。

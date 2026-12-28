@@ -6,7 +6,6 @@ from _openapi_common import (
     get_default_timeout,
     openapi_create_skill,
     openapi_get_skill,
-    openapi_upload_image,
     parse_bool,
     resolve_prompt_content,
 )
@@ -51,9 +50,7 @@ def main() -> int:
     parser.add_argument("--description", required=True, help="Skill description.")
     parser.add_argument("--prompt-content", default="", help="Skill prompt content.")
     parser.add_argument("--prompt-file", default="", help="Read skill prompt content from a UTF-8 file.")
-    thumbnail_group = parser.add_mutually_exclusive_group()
-    thumbnail_group.add_argument("--thumbnail", default="", help="Optional thumbnail URL.")
-    thumbnail_group.add_argument("--thumbnail-file", default="", help="Upload and confirm a local thumbnail before creating the skill.")
+    parser.add_argument("--thumbnail", default="", help="Confirmed thumbnail URL.")
     parser.add_argument("--category", default="", help="Optional category, such as note/article/ppt.")
     parser.add_argument("--keywords", default="", help="Optional comma-separated keywords.")
     parser.add_argument("--market-status", default="", help="Optional market status: off/listed.")
@@ -76,14 +73,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    payload = build_payload(args)
-    if args.thumbnail_file:
-        upload = openapi_upload_image(args.thumbnail_file, timeout=args.timeout)
-        if upload.get("status") != "ok" or not upload.get("url"):
-            raise SystemExit("封面上传未获得确认后的图片链接。")
-        payload["thumbnail"] = upload["url"]
-
-    result = openapi_create_skill(payload, timeout=args.timeout)
+    result = openapi_create_skill(build_payload(args), timeout=args.timeout)
     if args.verify and result.get("status") == 0:
         skill_id = ((result.get("data") or {}).get("skill_id") or "").strip()
         if skill_id:

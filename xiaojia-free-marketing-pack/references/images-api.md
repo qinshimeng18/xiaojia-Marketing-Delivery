@@ -37,9 +37,11 @@ Content-Type: application/json
 
 ## 原图直传
 
-API Key 由小加后端签发并绑定真实用户。已有小加登录态时，可调用 `POST /openapi/key/create`（如 `{"name":"Creator Studio 接入"}`）创建常规 Key；也可通过 Skill / CLI 登录流程获取。该 Key 供客户后端调用 OpenAPI，不是腾讯云密钥；浏览器直传 COS 只使用服务端为本次文件签发的临时上传凭证。种草查询专用 Key 不支持此接口。同一账号的 Key 共用上传限流和素材归属，不会自动区分客户平台的终端用户。
+API Key 由小加后端签发并绑定真实用户。已有小加登录态时，可调用 `POST /openapi/key/create`（如 `{"name":"Creator Studio 接入"}`）创建常规 Key；也可通过 技能 登录流程获取。该 Key 供客户后端调用 OpenAPI，不是腾讯云密钥；浏览器直传 COS 只使用服务端为本次文件签发的临时上传凭证。种草查询专用 Key 不支持此接口。同一账号的 Key 共用上传限流和素材归属，不会自动区分客户平台的终端用户。
 
-所有业务接口统一先上传、确认取得 URL，再提交 URL 或指定的上传 ID。禁止向接口或插件工具传 Base64/data URI 文件正文；不调用旧 `POST /openapi/images/upload`、`POST /openapi/skills/upload_thumbnail`，不在技能创建中传 `thumbnail_file_data` / `file_data`。旧服务或工具仍保留这些兼容能力时，也不得以此作为本 Skill 的上传方式。
+使用 `python3 scripts/upload_image.py --file /path/to/reference.png` 直传 COS。只传用户明确指定的 PNG、JPEG 或 WebP 真实绝对路径（普通文件，最多 10 MiB，不含符号链接），由宿主逐次确认读取和上传。未获批准或宿主无审批能力时停止读取，请用户提供已上传的小加图片 URL。
+
+所有业务接口统一先上传、确认取得 URL，再提交 URL 或指定的上传 ID。禁止向接口传 Base64/data URI 文件正文；不调用旧 `POST /openapi/images/upload`、`POST /openapi/skills/upload_thumbnail`，不在技能创建中传 `thumbnail_file_data` / `file_data`。旧服务或工具仍保留这些兼容能力时，也不得以此作为本 Skill 的上传方式。
 
 客户后端持有 API Key，向 `POST /openapi/images/upload_url` 发送 JSON。文件支持 PNG、JPEG、WebP，单图上限 10 MiB，签名有效 300 秒。同一用户的所有 Key 共用每 60 秒 30 次签发配额。申请和确认不扣积分，生图和视频仍按各自规则计费。
 
@@ -94,7 +96,7 @@ PUT 成功后，客户后端带原 Bearer 鉴权调用 `POST /openapi/images/upl
 
 - 生图 `POST /openapi/images/generate` 使用确认返回的 `url`，放进 `image_urls`。
 - 视频方案 `POST /openapi/agent/chat_stream` 或 `chat_submit` 使用确认返回的 `upload_id`，放进 `reference_image_upload_ids`。例如 `{"message":"用产品图做视频方案","video_plan":true,"stream":false,"reference_image_upload_ids":["…"]}`。最多 9 个 ID，实际参考图数量由选用模型决定。生成批准继续使用既有的 `pending_action`。
-- 技能创建或更新：将确认返回的 `url` 放入 `thumbnail`；不传图片正文。`python3 scripts/upload_image.py --file FILE` 先取得 URL，再使用 `create_skill.py --thumbnail URL`，禁止 `--thumbnail-file`。实际封面地址以技能接口返回的 `data.thumbnail` 为准。若返回的是原图 URL，它仍适用原图的使用期限；需要长期保留时请在到期前下载或转存。
+- 技能创建或更新：将确认返回的 `url` 放入 `thumbnail`；不传图片正文。`upload_image.py --file FILE` 先取得 URL，再使用 `create_skill.py --thumbnail URL`，禁止 `--thumbnail-file`。实际封面地址以技能接口返回的 `data.thumbnail` 为准。若返回的是原图 URL，它仍适用原图的使用期限；需要长期保留时请在到期前下载或转存。
 
 
 正常会在数秒内返回：

@@ -1,52 +1,57 @@
 #!/usr/bin/env python3
+"""分步登录，不向宿主返回 API Key。"""
 import argparse
 import json
+from urllib.parse import urlencode
 
-from _openapi_common import (
-    DEFAULT_REQUEST_TIMEOUT,
-    build_login_url,
-    find_api_key,
-    get_login_result,
-    persist_local_config,
-    start_login,
-)
+from _openapi_common import (_candidate_config_paths, get_api_key, get_base_url, get_login_result,
+                     persist_local_config, start_login, write_private_json)
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="检查或完成小加同学账号登录。")
-    commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("check", help="检查本地是否已有登录凭据。")
-    commands.add_parser("start", help="获取登录链接。")
-    status = commands.add_parser("status", help="查询授权状态，授权成功后保存凭据。")
-    status.add_argument("--login-token", required=True)
-    args = parser.parse_args()
-
-    if args.command == "check":
-        output = {"status": "ready" if find_api_key() else "login_required"}
-    elif args.command == "start":
-        result = start_login(timeout=DEFAULT_REQUEST_TIMEOUT)
-        token = result.get("login_token")
-        if result.get("status") != "ok" or not token:
-            raise SystemExit("暂时无法获取小加登录链接，请重试。")
-        output = {
-            "status": "pending",
-            "login_url": build_login_url(token),
-            "login_token": token,
-            "expires_in": result.get("expires_in"),
-        }
-    else:
-        result = get_login_result(args.login_token, timeout=DEFAULT_REQUEST_TIMEOUT)
-        state = result.get("status")
-        if state == "success" and result.get("api_key"):
-            persist_local_config(result["api_key"])
-            output = {"status": "ready"}
-        elif state == "pending":
-            output = {"status": "pending"}
-        else:
-            output = {"status": "failed", "message": "登录链接可能已失效，请重新发起登录。"}
-
-    print(json.dumps(output, ensure_ascii=False))
-    return 1 if output["status"] == "failed" else 0
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("operation", choices=["check", "start", "status"])
+    op = parser.parse_args().operation
+    path = _candidate_config_paths()[0].with_suffix(".pending.json")
+    if op == "check":
+        try:
+            get_api_key(auto_login=False)
+        except SystemExit:
+            print('{"status":"login_required"}')
+            return 1
+        print('{"status":"configured"}')
+        return 0
+    base = get_base_url()
+    if op == "start":
+        token = start_login(timeout=20).get("login_token")
+        if not token:
+            raise SystemExit("无法获取登录链接")
+        write_private_json(path, {"token": token, "base": base})
+        print(json.dumps({"login_url": base + "/login?" + urlencode({"login_token": token})}))
+        return 0
+    if not path.is_file():
+        raise SystemExit("请先运行 login.py start")
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(state, dict) or not state.get("base") or not state.get("token"):
+            raise ValueError
+    except ValueError:
+        path.unlink(missing_ok=True)
+        raise SystemExit("登录状态损坏，请重新登录") from None
+    if state["base"] != base:
+        raise SystemExit("服务地址变化，请重新登录")
+    result = get_login_result(state["token"], timeout=20)
+    status = result.get("status")
+    if status == "success" and result.get("api_key"):
+        persist_local_config(result["api_key"], base_url=base)
+        path.unlink()
+        print('{"status":"success"}')
+        return 0
+    if status in {"pending", "waiting"}:
+        print('{"status":"pending"}')
+        return 2
+    path.unlink(missing_ok=True)
+    raise SystemExit("登录失败或已过期，请重新登录")
 
 
 if __name__ == "__main__":

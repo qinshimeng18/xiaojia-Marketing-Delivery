@@ -1,4 +1,8 @@
-# 小加同学
+# 小加同学 1.2.0
+
+登录后可以制作并导出 PPT、生成网页、用动画讲解科普知识，也可以查询模型和管理定时任务。回复中的文件请及时下载。视频规划可能消耗积分，代码视频须先展示积分区间、预占、扣费上限和计费说明，用户同意后再制作。
+
+使用 Python 3.10 或更高版本。在技能目录运行 `python3 scripts/login.py check`，已有账号沿用 `~/.workbuddy/skills/xiaojia-openapi-chat.json`。仅在需要登录时运行 `python3 scripts/login.py start`，打开链接授权后用 `python3 scripts/login.py status` 查询。
 
 小加同学的免登录营销工具与登录后的创作能力。
 
@@ -24,7 +28,7 @@ python3 scripts/poster_screenshot.py --content "把今天过成值得发光的�
 - 直接运行脚本，不需要手写 curl。
 - 默认请求正式服务域名。
 - `init_key.py` 会自动生成并保存本地 `client_id`，不请求服务端创建 key。
-- 需要指定服务地址时，任一脚本都可以加 `--base-url "https://justailab.com"`。
+- 需要指定服务地址时，免费脚本都可以加 `--base-url "https://justailab.com"`。
 - 后续脚本会自动读取保存的 `base_url` 和 `client_id`；默认读写 `~/.workbuddy/skills/xiaojia-free-marketing-pack.json`。
 - 默认输出 ASCII-safe JSON，`\uXXXX` 不是乱码；需要直接显示中文时设置 `XIAOJIA_FREE_UNICODE_OUTPUT=1`。
 - 整包联调运行：`python3 scripts/smoke_test.py`。
