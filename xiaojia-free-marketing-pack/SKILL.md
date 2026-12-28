@@ -3,7 +3,7 @@ name: xiaojia-free-marketing-pack
 description: 小加同学提供免登录的创作灵感、节日热点、大字报封面和合规表达参考。登录后可使用小加账号生成营销方案、小红书图文、图片和短视频，制作 PPT（演示文稿、幻灯片、课件）、网页（落地页、宣传页、活动页）、科普视频（讲解视频、动画视频、数据视频、教程视频），以及创建、查看和管理定时任务。
 display_name: 小加同学
 display_name_en: Xiaojia
-description_zh: JustAI 小加同学团队出品。适合做新品推广、节日促销、门店种草和社媒日更。免登录就能找创作灵感、查节日热点、生成大字报封面，还能参考小红书、微信、抖音的内容方法和敏感表达指南。登录后，提供一句需求、商品资料或品牌素材，即可生成营销方案、小红书图文、封面配图、短视频、PPT、网页和科普视频，还能创建、查看和管理定时任务。部分生成操作消耗小加积分。
+description_zh: 说一句需求，拿到能直接用的营销成品。小红书图文（标题、正文、话题、封面配图）、营销方案、PPT、网页、短视频和科普视频，都能交给小加；还能设定时任务，按天或按周自动产出内容。免登录即可找创作灵感、查节日热点、做大字报封面。试试说“帮我写一篇新品咖啡的小红书笔记”“做一份双十一营销方案PPT”。生成类功能需登录，部分操作消耗小加积分，视频先报价、确认后才制作。
 description_en: From the JustAI Xiaojia team. Find creative ideas, explore holiday trends, and make text poster covers without signing in. Get guidance on writing for Xiaohongshu, WeChat, and Douyin. Sign in to use product information or brand assets to create campaign plans, Xiaohongshu posts, cover images, short videos, presentations, web pages and science explainers. Create, view and manage scheduled tasks. Some generation requests use Xiaojia credits.
 version: 1.2.0
 author: JustAI
