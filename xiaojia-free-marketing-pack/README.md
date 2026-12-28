@@ -1,4 +1,8 @@
-# 小加同学
+# 小加同学 1.2.0
+
+登录后可以制作并导出 PPT、生成网页、用动画讲解科普知识，也可以查询模型和管理定时任务。回复中的文件请及时下载。视频规划可能消耗积分，代码视频须先展示积分区间、预占、扣费上限和计费说明，用户同意后再制作。
+
+使用 Python 3.10 或更高版本。在技能目录运行 `python3 scripts/login.py check`，已有账号沿用 `~/.workbuddy/skills/xiaojia-openapi-chat.json`。仅在需要登录时运行 `python3 scripts/login.py start`，打开链接授权后用 `python3 scripts/login.py status` 查询。
 
 小加同学的免登录营销工具与登录后的创作能力。
 
@@ -9,6 +13,14 @@
 - 查询今日节日热点。
 - 输入内容，返回大字报截图；小红书笔记封面可用大字报，也可用 WorkBuddy 内置「多模态内容生成」。
 - 附带小红书、微信、抖音内容营销说明。
+
+## 从 1.1.1 升级
+
+已有凭据继续沿用。外部脚本需同步调整以下调用。
+
+- `login.py check` 已配置时返回 `configured`（原为 `ready`），未登录时退出码从 0 改为 1。`start` 仅返回登录链接，授权状态保存在本机，不再单独返回 `login_token` 和 `expires_in`。升级前尚未完成的授权请重新开始，授权后直接运行 `login.py status`，去掉 `--login-token`。
+- 原先的 `create_skill.py --thumbnail-file` 会自动直传。现在先运行 `python3 scripts/upload_image.py --file ./cover.png`，再把确认后的 URL 传给 `create_skill.py --thumbnail`。
+- 用户明确要求生成某一张图片时，先告知会扣积分即可，无需再次确认。助手主动提议生图、批量生成多张图片或恢复定时任务时，先说明费用并获得用户明确同意。
 
 ## 快速开始
 
@@ -24,7 +36,7 @@ python3 scripts/poster_screenshot.py --content "把今天过成值得发光的�
 - 直接运行脚本，不需要手写 curl。
 - 默认请求正式服务域名。
 - `init_key.py` 会自动生成并保存本地 `client_id`，不请求服务端创建 key。
-- 需要指定服务地址时，任一脚本都可以加 `--base-url "https://justailab.com"`。
+- 需要指定服务地址时，免费脚本都可以加 `--base-url "https://justailab.com"`。
 - 后续脚本会自动读取保存的 `base_url` 和 `client_id`；默认读写 `~/.workbuddy/skills/xiaojia-free-marketing-pack.json`。
 - 默认输出 ASCII-safe JSON，`\uXXXX` 不是乱码；需要直接显示中文时设置 `XIAOJIA_FREE_UNICODE_OUTPUT=1`。
 - 整包联调运行：`python3 scripts/smoke_test.py`。
@@ -37,4 +49,4 @@ python3 scripts/poster_screenshot.py --content "把今天过成值得发光的�
 
 ## 登录后的营销创作
 
-按 [技能说明](SKILL.md) 使用 `scripts/login.py` 完成登录。登录后可使用资料库，创作营销方案、小红书图文、营销图片和视频。需要的命令、结果查询和交付方式见 [OpenAPI 创作工作流](references/openapi-workflow.md)。
+按 [技能说明](SKILL.md) 使用 `scripts/login.py` 完成登录。登录后可使用资料库，创作营销方案、小红书图文、营销图片、短视频、PPT、网页和科普视频，并可创建、查看和管理定时任务。需要的命令、结果查询和交付方式见 [OpenAPI 创作工作流](references/openapi-workflow.md)。

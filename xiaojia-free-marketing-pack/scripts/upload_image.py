@@ -16,7 +16,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    result = openapi_upload_image(args.file, timeout=args.timeout)
+    result = openapi_upload_image(args.file, timeout=args.timeout, field_name="--file")
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result.get("status") == "ok" else 1
 

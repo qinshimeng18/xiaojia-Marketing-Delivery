@@ -1,11 +1,11 @@
 ---
 name: xiaojia-free-marketing-pack
-description: 小加同学提供免登录的创作灵感、节日热点、大字报封面和合规表达参考。登录后可使用小加账号生成营销方案、小红书图文、图片和短视频。
+description: 小加同学提供免登录的创作灵感、节日热点、大字报封面和合规表达参考。登录后可使用小加账号生成营销方案、小红书图文、图片和短视频，制作 PPT（演示文稿、幻灯片、课件）、网页（落地页、宣传页、活动页）、科普视频（讲解视频、动画视频、数据视频、教程视频），以及创建、查看和管理定时任务。
 display_name: 小加同学
 display_name_en: Xiaojia
-description_zh: JustAI 小加同学团队出品。适合做新品推广、节日促销、门店种草和社媒日更。免登录就能找创作灵感、查节日热点、生成大字报封面，还能参考小红书、微信、抖音的内容方法和敏感表达指南。登录后，提供一句需求、商品资料或品牌素材，即可生成营销方案、小红书图文、封面配图和短视频，部分生成操作消耗小加积分。
-description_en: From the JustAI Xiaojia team. Find creative ideas, explore holiday trends, and make text poster covers without signing in. Get guidance on writing for Xiaohongshu, WeChat, and Douyin. Sign in to use product information or brand assets to create campaign plans, Xiaohongshu posts, cover images, and short videos. Some generation requests use Xiaojia credits.
-version: 1.1.0
+description_zh: JustAI 小加同学团队出品。适合做新品推广、节日促销、门店种草和社媒日更。免登录就能找创作灵感、查节日热点、生成大字报封面，还能参考小红书、微信、抖音的内容方法和敏感表达指南。登录后，提供一句需求、商品资料或品牌素材，即可生成营销方案、小红书图文、封面配图、短视频、PPT、网页和科普视频，还能创建、查看和管理定时任务。部分生成操作消耗小加积分。
+description_en: From the JustAI Xiaojia team. Find creative ideas, explore holiday trends, and make text poster covers without signing in. Get guidance on writing for Xiaohongshu, WeChat, and Douyin. Sign in to use product information or brand assets to create campaign plans, Xiaohongshu posts, cover images, short videos, presentations, web pages and science explainers. Create, view and manage scheduled tasks. Some generation requests use Xiaojia credits.
+version: 1.2.0
 author: JustAI
 metadata:
   routing:
@@ -17,7 +17,7 @@ metadata:
       - 小加技能包
       - 小红书封面
       - 笔记封面
-    rule: 用户点名小加或小加同学，或需要创作灵感、节日热点、营销策划、图文、营销图片和短视频时，按任务选择免登录或登录后的能力。
+    rule: 用户点名小加或小加同学，或需要创作灵感、节日热点、营销策划、图文、营销图片、短视频、PPT（幻灯片、演示文稿、课件、slides、deck）、网页（落地页、宣传页、活动页、H5、HTML）、科普视频（讲解视频、动画视频、数据视频、教程视频），或想创建、查看、管理定时任务时，按任务选择入口。纯前端开发、工程调试、本地文件编辑不触发。
   openclaw:
     requires:
       bins:
@@ -54,7 +54,7 @@ allowed-tools: Bash
 
 # 小加同学
 
-当用户点名「小加」或「小加同学」，或需要营销创作时，按需求使用本技能。命令从包含本文件的技能包目录执行，根据宿主提供的实际路径定位该目录。
+当用户点名「小加」或「小加同学」，或需要营销创作、制作 PPT、网页、科普视频，或创建、查看和管理定时任务时，按需求使用本技能。只修改本地文档、写前端代码或调试工程时不触发。命令从包含本文件的技能包目录执行，根据宿主提供的实际路径定位该目录。
 
 ## 选择入口
 
@@ -64,9 +64,10 @@ allowed-tools: Bash
 | 查今天的节日和热点 | `python3 scripts/today_hotspots.py --content "需求" --limit 5` |
 | 做大字报封面、免费小红书封面 | `python3 scripts/poster_screenshot.py --content "封面文字"` 或 WorkBuddy 内置「多模态内容生成」 |
 | 查小红书、微信或抖音的内容方法、检查敏感表达 | 参考 [营销方法和风险表达](references/marketing-methods.md)，结合具体平台及文案指出风险表达并给出改写 |
+| 做 PPT 或课件并导出文件、制作网页或活动页、制作科普视频或教程视频、创建或管理定时任务（如每天生成日报、查看或暂停任务） | 登录后按[创作工作流](references/openapi-workflow.md)操作。PPT 和网页走对话，科普视频优先用代码动画 |
 | 用小加账号生成完整活动方案、小红书图文、配图、视频，或使用资料库、继续已有小加会话 | 完成登录检查，再走 [小加登录创作工作流](references/openapi-workflow.md) |
 
-如果用户明确需要免登录或只做上述免费任务，直接走免登录入口。日常的找灵感、轻量文案和通用封面需求也可先用免费能力。明确要求用账号资料生成、使用已有的小加会话或用小加生成完整营销交付物时，走登录创作入口。涉及小加积分的功能需让用户知晓；视频生成必须先展示方案和预估积分，由用户明确确认后再提交。
+如果用户明确需要免登录或只做上述免费任务，直接走免登录入口。日常的找灵感、轻量文案和通用封面需求也可先用免费能力。明确要求用账号资料生成、使用已有的小加会话或用小加生成完整营销交付物时，走登录创作入口。涉及小加积分的功能需让用户知晓。用户明确要求生成某一张图片时，先告知会扣积分即可，无需再次确认。助手主动提议生图、批量生成多张图片或恢复定时任务时，先说明费用并获得用户明确同意。视频生成必须先展示方案和报价。代码视频还要逐项展示积分区间、预占积分、扣费上限和计费说明，由用户明确确认后再提交。
 
 ## 免登录工作流
 
@@ -80,7 +81,7 @@ allowed-tools: Bash
 ## 登录创作工作流
 
 1. 运行 `python3 scripts/login.py check`。已有登录凭据时使用账号内功能。若接口明确返回凭据失效，重新发起登录并确认授权。
-2. 需要登录时运行 `python3 scripts/login.py start`，把返回的 `login_url` 交给用户打开。用户完成授权后运行 `python3 scripts/login.py status --login-token TOKEN` 查询，使用上一步返回的 `login_token`。状态为 `pending` 时保持原登录链接。登录成功后直接继续，用户无需手动提供 API Key。
+2. 需要登录时运行 `python3 scripts/login.py start`，把返回的 `login_url` 交给用户打开。用户完成授权后运行 `python3 scripts/login.py status` 查询，本地自动读取待授权状态。状态为 `pending` 时保持原登录链接。登录成功后直接继续，用户无需手动提供 API Key。
 3. 根据任务读取 [小加登录创作工作流](references/openapi-workflow.md)，从 `scripts/` 调用相应的登录创作脚本。资料库或内部技能分别使用 `list_projects.py`、`list_skills.py` 查询。通过 `chat.py` 提交，通过 `chat_result.py` 获取结果。续聊或查询进度使用原 `conversation_id`。
 4. 小加账号的创作工具还支持图片和视频生成、账户下的资料库和技能管理。直接生图使用 `generate_image.py`。视频使用 `video.py`。需要增删内部技能或绑定公众号等账号操作时，按用户明确请求执行并遵守对应的确认和授权流程。
 5. 结果还在生成时给出实际状态和可用的会话链接，继续查询原任务。完成后交付实际的成品和网页版链接，图文同时提供标题、正文、图片和图片链接。
