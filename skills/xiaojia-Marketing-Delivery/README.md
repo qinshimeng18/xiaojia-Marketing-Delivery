@@ -1,6 +1,6 @@
 # xiaojia-Marketing-Delivery
 
-可用小加制作 PPT、演示文稿、网页、科普视频和营销内容。源码支持 `xiaojia video plan "需求" --engine code` 和 `xiaojia ppt export ID --job-id JOB --download DIR`。代码视频的附带文件链接 5 分钟后过期。用 `xiaojia chat-result ID --download DIR` 下载回复附件。
+可用小加制作 PPT、演示文稿、网页、科普视频和营销内容。支持 `xiaojia video plan "需求" --engine code` 和 `xiaojia ppt export ID --job-id JOB --download DIR`。代码视频的附带文件链接 5 分钟后过期。用 `xiaojia chat-result ID --download DIR` 下载回复附件。
 
 用 `xiaojia tasks list --limit 50 --offset 0` 查看本人定时任务，用 `xiaojia tasks detail ID` 查看详情。pause 暂停，resume 恢复后可能继续扣费。删除不可恢复，仅在明确确认目标后执行 `xiaojia tasks delete ID --confirm`。请核对已安装包的版本和命令帮助。
 
@@ -32,7 +32,7 @@ xiaojia video approve CONVERSATION_ID --action ACTION_ID --revision 1 --confirm
 
 退出码：0 请求成功（可能仍需业务确认）；1 请求失败；2 任务仍在进行，使用返回 ID 查询。`--json` 的 stdout 只有 JSON。旧 `run`、`sessions`、`--resume`、本地工具授权参数已移除；旧会话文件不删除，但新 CLI 不再读取或创建它们。
 
-源码测试：`npm test`。本地安装：在本目录运行 `npm install -g .`；发布前不应从 npm 旧版本获取未发布命令。
+源码测试：`npm test`。本地安装：在本目录运行 `npm install -g .`。
 
 
 ![AI Skill](https://img.shields.io/badge/AI%20Skill-Marketing-black)
