@@ -347,3 +347,32 @@ test('提交超时只发送一次，按已有会话 ID 提供续查途径', asyn
     }
   }
 })
+
+test('COS PUT timeout scales independently and caller cancellation reaches PUT', async t => {
+  const delays = []
+  const timeout = AbortSignal.timeout
+  t.mock.method(AbortSignal, 'timeout', ms => { delays.push(ms); return timeout(ms) })
+  for (const size of [1024, 10 * 1024 * 1024]) {
+    const controller = new AbortController()
+    const client = new XiaojiaClient({ apiKey: 'test', requestTimeoutMs: 100, fetchImpl: async (url, options) => {
+      if (url.endsWith('/upload_url')) return Response.json({ status: 'ok', method: 'PUT', upload_id: 'id', upload_url: 'https://cos.example.test', headers: {} })
+      controller.abort()
+      options.signal.throwIfAborted()
+      return new Response(null)
+    } })
+    await assert.rejects(client.uploadImage({ bytes: Buffer.alloc(size), signal: controller.signal }), /upload_put_unknown/)
+  }
+  assert.deepEqual(delays, [150004, 190000])
+})
+
+test('429 is actionable even for non-JSON responses and never retried', async () => {
+  let calls = 0
+  for (const [value, hint] of [['60', /60 秒/], ['bad', /稍后/], [new Date(Date.now() + 60000).toUTCString(), /等待 \d+ 秒/]]) {
+    const client = new XiaojiaClient({ apiKey: 'test', fetchImpl: async () => {
+      calls++
+      return new Response('limited', { status: 429, headers: { 'Retry-After': value } })
+    } })
+    await assert.rejects(client.request('/openapi/credits/balance'), error => error.httpStatus === 429 && hint.test(error.message))
+  }
+  assert.equal(calls, 3)
+})

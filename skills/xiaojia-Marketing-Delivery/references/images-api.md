@@ -39,6 +39,8 @@ Content-Type: application/json
 
 API Key 由小加后端签发并绑定真实用户。已有小加登录态时，可调用 `POST /openapi/key/create`（如 `{"name":"Creator Studio 接入"}`）创建常规 Key；也可通过 Skill / CLI 登录流程获取。该 Key 供客户后端调用 OpenAPI，不是腾讯云密钥；浏览器直传 COS 只使用服务端为本次文件签发的临时上传凭证。种草查询专用 Key 不支持此接口。同一账号的 Key 共用上传限流和素材归属，不会自动区分客户平台的终端用户。
 
+插件用 `xiaojia_upload_image(file_path="/path/to/reference.png")` 直传 COS。只传用户明确指定的 PNG、JPEG 或 WebP 真实绝对路径（普通文件，最多 10 MiB，不含符号链接），由宿主逐次确认读取和上传。未获批准或宿主无审批能力时停止读取，请用户提供已上传的小加图片 URL。插件和 CLI 的 COS PUT 超时独立于普通请求，按 150 秒加文件大小除以 256 KiB/s 计算。
+
 所有业务接口统一先上传、确认取得 URL，再提交 URL 或指定的上传 ID。禁止向接口或插件工具传 Base64/data URI 文件正文；不调用旧 `POST /openapi/images/upload`、`POST /openapi/skills/upload_thumbnail`，不在技能创建中传 `thumbnail_file_data` / `file_data`。旧服务或工具仍保留这些兼容能力时，也不得以此作为本 Skill 的上传方式。
 
 客户后端持有 API Key，向 `POST /openapi/images/upload_url` 发送 JSON。文件支持 PNG、JPEG、WebP，单图上限 10 MiB，签名有效 300 秒。同一用户的所有 Key 共用每 60 秒 30 次签发配额。申请和确认不扣积分，生图和视频仍按各自规则计费。

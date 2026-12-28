@@ -1,11 +1,13 @@
-import { readFile } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { basename, extname, isAbsolute, resolve } from 'node:path'
+import { lstat, open, readFile, realpath } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
 import { BUNDLED_SKILL_RANK } from '@deepseek-ai/dsh-skill'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import Schema from '@deepseek-ai/schemastery'
 
-import { DEFAULT_BASE_URL, XiaojiaClient } from './client.js'
+import { DEFAULT_BASE_URL, validateImageUploadSize, XiaojiaClient } from './client.js'
 import { resolveApiKey } from './credentials.js'
 
 export const name = 'xiaojia-marketing-delivery'
@@ -116,6 +118,45 @@ function chatFields(args) {
   }
 }
 
+async function readApprovedImage(ctx, path, exec) {
+  if (typeof path !== 'string' || !isAbsolute(path) || resolve(path) !== path || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(path)) {
+    throw new Error('请提供用户指定的规范绝对路径。')
+  }
+  const contentType = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }[extname(path).toLowerCase()]
+  if (!contentType) throw new Error('仅支持 PNG、JPEG 或 WebP。')
+  const approval = ctx.get?.('approval')
+  if (!exec.agent || !approval || await approval.request({
+    agent: exec.agent, callId: exec.callId, signal: exec.signal, toolName: 'xiaojia_upload_image',
+    reason: `允许读取 ${JSON.stringify(path)} 并将原图上传至小加 COS 吗？`,
+  }) !== 'allowed-once') throw new Error('未获得单次上传授权，请提供已上传的小加图片 URL。')
+  exec.signal?.throwIfAborted()
+  if (await realpath(path) !== path) throw new Error('请使用真实路径，不支持符号链接。')
+  const before = await lstat(path)
+  if (!before.isFile()) throw new Error('仅支持普通图片文件。')
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  try {
+    const stat = await file.stat()
+    if (!stat.isFile() || stat.dev !== before.dev || stat.ino !== before.ino) throw new Error('文件已变化，请重新确认。')
+    validateImageUploadSize(stat.size)
+    // 固定读取上限，避免检查后文件增长导致无界读取。
+    const bytes = Buffer.alloc(stat.size)
+    let offset = 0
+    while (offset < bytes.length) {
+      exec.signal?.throwIfAborted()
+      const { bytesRead } = await file.read(bytes, offset, bytes.length - offset)
+      if (!bytesRead) throw new Error('文件已发生变化，请重新确认。')
+      offset += bytesRead
+    }
+    const valid = contentType === 'image/png' ? bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))
+      : contentType === 'image/jpeg' ? bytes.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex'))
+        : bytes.toString('latin1', 0, 4) === 'RIFF' && bytes.toString('latin1', 8, 12) === 'WEBP'
+    if (!valid) throw new Error('图片内容与扩展名不符。')
+    return { bytes, contentType, filename: basename(path) }
+  } finally {
+    await file.close()
+  }
+}
+
 function registerTools(ctx, client) {
   ctx.tools.register(defineTool({
     name: 'xiaojia_chat',
@@ -187,9 +228,9 @@ function registerTools(ctx, client) {
       description: { type: 'string' },
       prompt_content: { type: 'string' },
       thumbnail: { type: 'string' },
-      thumbnail_file_name: { type: 'string' },
-      thumbnail_file_data: { type: 'string', description: 'PNG/WebP data URI for create.' },
-      thumbnail_content_type: { type: 'string', enum: ['image/png', 'image/webp'] },
+      thumbnail_file_name: { type: 'string', description: 'Deprecated. Use thumbnail URL.' },
+      thumbnail_file_data: { type: 'string', description: 'Deprecated. Use thumbnail URL from xiaojia_upload_image.' },
+      thumbnail_content_type: { type: 'string', description: 'Deprecated. Use thumbnail URL.', enum: ['image/png', 'image/webp'] },
       keywords: { type: 'string' },
       market_status: { type: 'string', enum: ['off', 'listed'] },
       review_status: { type: 'string' },
@@ -209,14 +250,25 @@ function registerTools(ctx, client) {
 
   ctx.tools.register(defineTool({
     name: 'xiaojia_upload_image',
-    description: 'Upload a PNG, JPEG, or WebP data URI directly to COS and return the confirmed Xiaojia COS URL.',
+    description: '仅上传用户明确指定并单次批准的本地 PNG/JPEG/WebP（≤10 MiB）。传 file_path，直传 COS 后返回确认 URL。禁止传 data URI。',
     parameters: {
-      file_name: { type: 'string', required: true },
-      image_base64: { type: 'string', required: true, description: 'Full data URI, for example data:image/png;base64,...' },
-      content_type: { type: 'string', required: true, enum: ['image/png', 'image/jpeg', 'image/webp'] },
+      file_path: { type: 'string', description: '用户指定的真实绝对路径，不接受符号链接。' },
+      file_name: { type: 'string', description: 'Deprecated. Use file_path.' },
+      image_base64: { type: 'string', description: 'Deprecated. Use file_path.' },
+      content_type: { type: 'string', description: 'Deprecated. Use file_path.', enum: ['image/png', 'image/jpeg', 'image/webp'] },
     },
     output: jsonOutput,
     async execute(args, exec) {
+      if (args.file_path !== undefined) {
+        if ([args.file_name, args.image_base64, args.content_type].some(value => value !== undefined)) {
+          throw new Error('file_path 不能混用旧上传参数。')
+        }
+        const image = await readApprovedImage(ctx, args.file_path, exec)
+        return client.uploadImage({ ...image, signal: exec.signal })
+      }
+      if (!args.file_name || !args.image_base64 || !['image/png', 'image/jpeg', 'image/webp'].includes(args.content_type)) {
+        throw new Error('请提供 file_path。')
+      }
       const dataUri = /^data:([^;,]+)(?:;[^,;]+)*;base64,([\s\S]*)$/i.exec(args.image_base64.trim())
       const declaredType = dataUri?.[1].trim().toLowerCase().replace(/^image\/jpg$/, 'image/jpeg')
       const encoded = dataUri && declaredType === args.content_type && dataUri[2].replace(/\s/g, '')
@@ -286,7 +338,7 @@ function registerTools(ctx, client) {
 
   ctx.tools.register(defineTool({
     name: 'xiaojia_credits',
-    description: 'Query the Xiaojia credit balance or paginated credit usage records.',
+    description: '查询余额或消耗明细，禁止轮询。用户询问按需查一次，任务结束带 conversation_id 查一次 usage，等待时只查结果接口。定时对账同一 API Key 跨进程合计至少间隔 60 秒，429 按 Retry-After 等待，不自动重试。',
     parameters: {
       operation: { type: 'string', required: true, enum: ['balance', 'usage'] },
       start_date: { type: 'string' },
