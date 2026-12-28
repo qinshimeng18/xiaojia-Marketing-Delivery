@@ -88,13 +88,14 @@ async function runCLI(args, env = {}) {
   return { code, stdout, stderr }
 }
 
-test('doctor 使用既有积分接口，不依赖模型接口并拒绝业务错误', async () => {
+test('doctor 使用模型目录，不占积分查询额度并拒绝业务错误', async () => {
   const client = new CLIClient({ apiKey: 'private-key', fetchImpl: async (url, options) => {
-    assert.ok(url.endsWith('/openapi/credits/balance'))
-    assert.equal(options.method, 'POST')
-    return Response.json({ status: 'ok', available_credits: 0 })
+    assert.ok(url.endsWith('/openapi/models'))
+    assert.equal(options.method, 'GET')
+    assert.equal(options.body, undefined)
+    return Response.json({ models: { video: [] } })
   } })
-  assert.equal((await client.checkReady()).available_credits, 0)
+  assert.deepEqual((await client.checkReady()).models, { video: [] })
   assert.equal(client.model, undefined)
   client.fetchImpl = async () => Response.json({ status: -2, msg: 'bad private-key' })
   await assert.rejects(client.checkReady(), error => !error.message.includes('private-key'))

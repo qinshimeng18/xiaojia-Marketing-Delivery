@@ -52,8 +52,8 @@ export class CLIClient extends XiaojiaClient {
   constructor(config) { super({ ...config, source: 'xiaojia-cli', requestTimeoutMs: 150_000 }) }
 
   async checkReady({ signal } = {}) {
-    const result = await this.call('/openapi/credits/balance', {}, { signal })
-    if (result.status !== 'ok' || !Number.isFinite(result.available_credits)) throw new Error('积分接口响应异常，请检查服务地址与后端版本')
+    const result = await this.call('/openapi/models', {}, { signal, method: 'GET' })
+    if (!result.models || typeof result.models !== 'object' || Array.isArray(result.models)) throw new Error('模型目录接口响应异常，请检查服务地址与后端版本')
     return result
   }
 

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 export const CLIENT_SOURCE = 'deepseek-harness'
-export const CLIENT_VERSION = '0.3.0'
+export const CLIENT_VERSION = '0.3.1'
 export const DEFAULT_BASE_URL = 'https://justailab.com'
 
 export function validateImageUploadSize(size) {
@@ -153,6 +153,15 @@ export class XiaojiaClient {
         body: method === 'GET' ? undefined : JSON.stringify(payload),
         signal: controller.signal,
       })
+      if (response.status === 429) {
+        const retry = response.headers.get('retry-after') || ''
+        const seconds = /^\d+$/.test(retry) ? Number(retry) : Math.ceil((Date.parse(retry) - Date.now()) / 1000)
+        const hint = Number.isSafeInteger(seconds) && seconds >= 0 ? `请等待 ${seconds} 秒后再试` : '请稍后再试'
+        await response.body?.cancel()
+        throw Object.assign(new Error(`HTTP 429 请求过于频繁，${hint}，不会自动重试。`), {
+          httpStatus: 429, code: 'rate_limited',
+        })
+      }
       if (onMeta && response.ok && response.headers.get('content-type')?.includes('text/event-stream')) {
         return await readChatStream(response, onMeta)
       }
@@ -205,7 +214,8 @@ export class XiaojiaClient {
 
     const { upload_id: uploadId, headers } = ticket
     const confirmHint = `使用同一个 upload_id ${uploadId} 调用 /openapi/images/upload_complete 核对结果。`
-    const timeout = AbortSignal.timeout(this.requestTimeoutMs)
+    // 保留 CLI 原有的长超时，另给慢速上行预留按 256 KiB/s 估算的传输时间。
+    const timeout = AbortSignal.timeout(150_000 + Math.ceil(bytes.length * 1000 / (256 * 1024)))
     let response
     try {
       response = await this.fetchImpl(ticket.upload_url, {

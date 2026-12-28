@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## 0.3.1（2026-12-28）
+
+- 插件支持逐次授权后通过 `file_path` 上传本地图片，旧 data URI 和封面文件参数标记为弃用（#21）。
+- COS PUT 超时独立按文件大小增加，保留取消能力（#22）。
+- `doctor` 改用模型目录鉴权，积分工具明确禁止轮询，OpenAPI 限频时提示等待时间且不自动重试（#23）。
+
 ## 0.3.0（2026-12-28）
 
 - 支持交付回复附件、读取公开视频确认卡和积分错误，新增本人定时任务查询、暂停、恢复与确认删除。

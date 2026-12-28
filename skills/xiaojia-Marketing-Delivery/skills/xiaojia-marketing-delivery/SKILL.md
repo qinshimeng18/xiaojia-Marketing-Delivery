@@ -28,7 +28,7 @@ description: 当用户要做 PPT、演示文稿、网页、科普视频、讲解
 
 - 文生图：直接调用 `xiaojia_generate_image`。
 - 图生图：先确保参考图是小加 COS URL，再放入 `image_urls`。
-- 本地图片：用 `xiaojia upload-image FILE --json` 或完整 Skill 的 `upload_image.py --file FILE` 先直传原文件，确认取得 `url` 后再调用业务接口。禁止向 OpenAPI 或插件工具传 Base64/data URI 文件正文，不调用仍要求 `image_base64` 的兼容上传工具。仅有插件且无法上传本地文件时，先由客户端完成直传并提供 URL，不伪造地址。上传结果未知且报错给出 `upload_id` 时，使用该 ID 通过 `/openapi/images/upload_complete` 核对结果。
+- 本地图片：插件用 `xiaojia_upload_image(file_path="/path/to/reference.png")` 直传 COS。只传用户明确指定的 PNG、JPEG 或 WebP 真实绝对路径（普通文件，最多 10 MiB，不含符号链接），由宿主逐次确认读取和上传。未获批准或宿主无审批能力时停止读取，请用户提供已上传的小加图片 URL。禁止向工具或 OpenAPI 传 Base64/data URI。上传结果未知且报错给出 `upload_id` 时，使用该 ID 通过 `/openapi/images/upload_complete` 核对结果。
 - 技能封面：先按同一流程上传，再向技能创建/更新工具传 `thumbnail` URL；禁止 `thumbnail_file_data` / `file_data`、`--thumbnail-file` 和旧 `skills/upload_thumbnail`。兼容工具仍暴露这些字段也不使用。实际封面以技能接口返回的 `data.thumbnail` 为准。
 - 上传原图按签发时间保留 30 天，确认结果的 `storage_expires_at` 表示使用截止；到期应重新上传。长期使用应提前下载或转存，不把上传 URL 作为永久技能封面或资料库地址；此规则不改变生成结果图片的保留方式。
 - 旧服务缺少 `storage_expires_at` 时，仅将本次新上传 URL 用于当前任务，不认为永久有效；无法确认期限的旧 URL 重新上传。
@@ -56,6 +56,8 @@ PPT/演示文稿和 HTML 网页走营销对话。按 result.components 列出 PP
 `xiaojia_skills` 支持 `list`、`detail`、`create`、`update`、`delete`。创建、更新和删除会改变用户账户数据，只在用户明确要求时执行。
 
 ## 积分
+
+禁止轮询积分接口。用户询问按需查一次，任务结束核对消耗时带 `conversation_id` 查一次 usage，等待期间只查任务结果。后台对账同一 API Key 跨进程合计至少间隔 60 秒。遇 429 按 Retry-After 等待，不自动重试。
 
 付费任务前如需确认余额，使用 `xiaojia_credits(operation="balance")`。查询扣费明细时使用 `operation="usage"`，可按日期或 `conversation_id` 过滤。
 

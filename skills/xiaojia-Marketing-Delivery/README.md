@@ -26,7 +26,7 @@ xiaojia video approve CONVERSATION_ID --action ACTION_ID --revision 1 --confirm
 
 在 iTerm2 中，图片生成后自动内嵌显示原图、等比例缩放，不跳浏览器、不使用字符画。其他终端保留链接；`--no-preview` 关闭预览，`xiaojia preview HTTPS_URL` 显示已有图片、不消耗生成积分。视频返回结果链接，不宣称终端内播放。图片来自 API 结构化结果，不依赖模型附链接。采用 marked / marked-terminal、ora、term-img；不引入其他 Agent 运行时。
 
-登录读取三端共享的 `.xiaojia/config.json`，不存在时兼容既有 Skill 配置。显式覆盖使用 `XIAOJIA_BASE_URL/API_KEY`，凭证绑定服务地址。`doctor` 使用已有积分查询接口，不调用模型。原有 Skill 及其插件接口保持不变。
+登录读取三端共享的 `.xiaojia/config.json`，不存在时兼容既有 Skill 配置。显式覆盖使用 `XIAOJIA_BASE_URL/API_KEY`，凭证绑定服务地址。`doctor` 通过 `GET /openapi/models` 检查凭证，不调用模型，也不占用积分查询额度。积分接口禁止轮询，遇 429 按 Retry-After 等待，不自动重试。
 
 图片、对话命令直接提交用户指定的任务，会使用小加积分；视频批准必须传当前版本和 `--confirm`，报价变化后需重新确认。失败或中断不自动重新提交。`--output FILE` 保存 JSON，`--download DIR` 保存媒体，均不覆盖已有文件。预览最多 20MB，显式下载每个最多 100MB，仅公网 HTTPS、固定 DNS、不跟随重定向、不发送 API Key；预览临时文件自动清理。
 
@@ -204,9 +204,9 @@ dsh web
 
 维护者发布 npm 包前请阅读 [`PUBLISHING.md`](PUBLISHING.md)。
 
-所有本地图片（含技能封面）统一先上传，确认取得 URL 后再调用业务接口。执行 `xiaojia upload-image "/path/to/reference.png" --json` 或 `upload_image.py --file FILE`，使用确认响应的 `url`；生图传 `image_urls`，技能创建/更新传 `thumbnail`。
+所有本地图片（含技能封面）统一先上传，确认取得 URL 后再调用业务接口。插件用 `xiaojia_upload_image(file_path="/path/to/reference.png")` 直传 COS。只传用户明确指定的 PNG、JPEG 或 WebP 真实绝对路径（普通文件，最多 10 MiB，不含符号链接），由宿主逐次确认读取和上传。未获批准或宿主无审批能力时停止读取，请用户提供已上传的小加图片 URL。也可执行 `xiaojia upload-image "/path/to/reference.png" --json` 或 `upload_image.py --file FILE`，使用确认响应的 `url`；生图传 `image_urls`，技能创建/更新传 `thumbnail`。
 
-禁止传 Base64/data URI 文件正文，不调用旧 `images/upload`、`skills/upload_thumbnail`，不传 `thumbnail_file_data` / `file_data`，不使用 `create_skill.py --thumbnail-file`。现有 `xiaojia_upload_image` 兼容工具仍要求 data URI，不作为本规范的上传入口；仅插件可用且没有 URL 时，应由客户端先完成直传。兼容实现与字段暂留不代表允许使用。
+禁止传 Base64/data URI 文件正文，不调用旧 `images/upload`、`skills/upload_thumbnail`，不传 `thumbnail_file_data` / `file_data`，不使用 `create_skill.py --thumbnail-file`。旧 data URI 参数仅为兼容旧调用保留，插件在本地解码后直传 COS。
 
 OpenAPI 上传原图自签发起可使用 30 天，截止时间见确认响应的 `storage_expires_at`。技能封面以技能接口返回的 `data.thumbnail` 为准。如果返回的是原图地址，仍按原图期限使用。预签名、PUT、确认和有效期见 [图片 API](references/images-api.md)。
 

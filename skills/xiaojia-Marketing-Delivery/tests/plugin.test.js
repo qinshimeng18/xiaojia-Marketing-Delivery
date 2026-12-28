@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import test from 'node:test'
@@ -215,7 +215,7 @@ test('package exposes a public installable DSH bundle', async () => {
   const packageJson = JSON.parse(await readFile(resolve(packageRoot, 'package.json'), 'utf8'))
 
   assert.equal(packageJson.name, '@qinshimeng81/dsh-xiaojia-marketing-delivery')
-  assert.equal(packageJson.version, '0.3.0')
+  assert.equal(packageJson.version, '0.3.1')
   assert.equal(packageJson.private, undefined)
   assert.equal(packageJson.publishConfig.access, 'public')
   assert.equal(packageJson.dsh.bundle.patch, './cordis.patch.yml')
@@ -304,4 +304,54 @@ test('插件明确要求核对点名模型，提交网关超时只给查询提�
   const chat = tools.find(tool => tool.name === 'xiaojia_chat')
   assert.match((await chat.execute({ message: '宣传' }, {})).message, /结果未知.*不要重发.*历史会话/)
   assert.equal(fetch.mock.callCount(), 2)
+})
+
+test('local upload needs one approval per exact path, validates before ticket and sends original bytes', async t => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'xiaojia-image-')))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const { ctx, tools } = fakeContext()
+  const exec = { agent: {}, signal: new AbortController().signal }
+  let requests = 0
+  let bytes, contentType
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    requests++
+    if (options.method === 'PUT') {
+      assert.deepEqual(options.body, bytes)
+      return new Response(null)
+    }
+    if (url.endsWith('/upload_url')) {
+      assert.equal(JSON.parse(options.body).content_type, contentType)
+      return Response.json({ status: 'ok', method: 'PUT', upload_url: 'https://cos.example.test', upload_id: 'id', headers: { 'Content-Type': contentType } })
+    }
+    return Response.json({ status: 'ok', url: 'https://example.test/image' })
+  })
+  apply(ctx, { apiKey: 'test-key' })
+  const tool = tools.find(item => item.name === 'xiaojia_upload_image')
+  const upload = path => tool.execute({ file_path: path }, exec)
+  const path = join(dir, 'image.png')
+  await assert.rejects(upload(path), /授权/)
+  let decision = 'denied'
+  const prompts = []
+  ctx.get = () => ({ request: async ({ reason }) => { prompts.push(reason); return decision } })
+  await assert.rejects(upload(path), /授权/)
+  assert.ok(prompts[0].includes(path))
+  decision = 'allowed-once'
+  await assert.rejects(upload('../image.png'), /绝对路径/)
+  await assert.rejects(tool.execute({ file_path: path, image_base64: 'x' }, exec), /混用/)
+  await writeFile(path, 'not an image')
+  await assert.rejects(upload(path), /内容/)
+  await symlink(path, join(dir, 'link.png'))
+  await assert.rejects(upload(join(dir, 'link.png')), /符号链接/)
+  await writeFile(path, Buffer.alloc(10 * 1024 * 1024 + 1))
+  await assert.rejects(upload(path), /invalid_image_size/)
+  assert.equal(requests, 0)
+  for (const [suffix, type, hex] of [['png', 'png', '89504e470d0a1a0a'], ['JPG', 'jpeg', 'ffd8ffe0'], ['webp', 'webp', '524946460400000057454250']]) {
+    bytes = Buffer.from(hex, 'hex')
+    contentType = 'image/' + type
+    const file = join(dir, 'image.' + suffix)
+    await writeFile(file, bytes)
+    assert.equal((await upload(file)).url, 'https://example.test/image')
+    assert.ok(prompts.at(-1).includes(file))
+  }
+  assert.equal(requests, 9)
 })
